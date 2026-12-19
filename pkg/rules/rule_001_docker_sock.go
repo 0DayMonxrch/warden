@@ -2,7 +2,10 @@ package rules
 
 import (
 	"fmt"
+	"path"
 	"strings"
+
+	"github.com/0DayMonxrch/warden/pkg/parser/compose"
 )
 
 type Rule001DockerSock struct{}
@@ -47,7 +50,7 @@ func (r *Rule001DockerSock) Evaluate(ctx *ScanContext) ([]Finding, error) {
 	var findings []Finding
 	for _, svc := range ctx.Compose.Services {
 		for _, vol := range svc.Volumes {
-			if strings.Contains(vol.Source, "docker.sock") || strings.Contains(vol.Target, "docker.sock") {
+			if exposesDockerSocket(vol) {
 				line := vol.Line
 				if line == 0 {
 					line = svc.Line
@@ -67,4 +70,21 @@ func (r *Rule001DockerSock) Evaluate(ctx *ScanContext) ([]Finding, error) {
 	}
 
 	return findings, nil
+}
+
+// exposesDockerSocket also matches bind mounts of any directory above the socket,
+// which expose it just the same. A read-only mount does not help: connecting to a
+// UNIX socket is not a filesystem write.
+func exposesDockerSocket(vol compose.VolumeMount) bool {
+	if strings.Contains(vol.Source, "docker.sock") || strings.Contains(vol.Target, "docker.sock") {
+		return true
+	}
+	if !path.IsAbs(vol.Source) {
+		return false // named volume or project-relative path
+	}
+	switch path.Clean(vol.Source) {
+	case "/", "/var", "/var/run", "/run":
+		return true
+	}
+	return false
 }

@@ -49,7 +49,7 @@ func (r *Rule004PrivilegeEscalation) Evaluate(ctx *ScanContext) ([]Finding, erro
 	for _, svc := range ctx.Compose.Services {
 		hasNoNewPrivs := false
 		for _, opt := range svc.SecurityOpt {
-			cleaned := strings.ToLower(strings.TrimSpace(opt))
+			cleaned := strings.Replace(strings.ToLower(strings.TrimSpace(opt)), "=", ":", 1) // Docker accepts both separators
 			if cleaned == "no-new-privileges:true" || cleaned == "no-new-privileges" {
 				hasNoNewPrivs = true
 				break

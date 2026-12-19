@@ -1,0 +1,25 @@
+# Each service hides a misconfiguration behind valid YAML/Compose syntax.
+# Every one of these was missed by Warden v1.
+x-privileged: &privileged
+  image: alpine:3.19
+  privileged: true
+  volumes:
+    - /var/run/docker.sock:/var/run/docker.sock
+
+services:
+  via-alias: *privileged
+  via-merge:
+    <<: *privileged
+    user: "1000"
+  via-bool-case:
+    image: alpine:3.19
+    privileged: True
+  via-parent-mount:
+    image: alpine:3.19
+    volumes:
+      - /var/run:/host-run:ro
+---
+services:
+  via-second-document:
+    image: alpine:3.19
+    privileged: true
