@@ -1,0 +1,7 @@
+# Known limitation: variables are not resolved, so this root user is missed.
+# want-file: DS-0026
+FROM alpine:3.19
+ARG APP_USER=root
+# missed: RULE-002
+USER $APP_USER
+CMD ["id"]

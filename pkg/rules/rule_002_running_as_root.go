@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/0DayMonxrch/warden/pkg/parser/dockerfile"
@@ -66,14 +67,7 @@ func (r *Rule002RunningAsRoot) evaluateDockerfile(ctx *ScanContext) []Finding {
 
 	// We inspect the final production stage, as that represents the runtime image
 	finalStage := stages[len(stages)-1]
-
-	var lastUserInst *dockerfile.Instruction
-	for i := range finalStage.Instructions {
-		inst := &finalStage.Instructions[i]
-		if inst.Name == "USER" {
-			lastUserInst = inst
-		}
-	}
+	lastUserInst := effectiveUser(stages)
 
 	if lastUserInst == nil {
 		// No USER instruction in final stage
@@ -104,7 +98,7 @@ func (r *Rule002RunningAsRoot) evaluateDockerfile(ctx *ScanContext) []Finding {
 		// USER instruction present, check if root
 		userVal := ""
 		if len(lastUserInst.Args) > 0 {
-			userVal = strings.TrimSpace(lastUserInst.Args[0])
+			userVal = strings.Trim(strings.TrimSpace(lastUserInst.Args[0]), `"'`)
 		}
 
 		if isRootUser(userVal) {
@@ -161,7 +155,34 @@ func (r *Rule002RunningAsRoot) evaluateCompose(ctx *ScanContext) []Finding {
 	return findings
 }
 
+// effectiveUser returns the USER instruction in force at the end of the final stage,
+// following "FROM <earlier stage>" because stages inherit the user of their base.
+func effectiveUser(stages []dockerfile.Stage) *dockerfile.Instruction {
+	for cur := len(stages) - 1; cur >= 0; {
+		insts := stages[cur].Instructions
+		for i := len(insts) - 1; i >= 0; i-- {
+			if insts[i].Name == "USER" {
+				return &insts[i]
+			}
+		}
+
+		// Only earlier stages can be a base, so the walk always terminates.
+		base := cur - 1
+		for ; base >= 0; base-- {
+			if stages[base].Name != "" && strings.EqualFold(stages[base].Name, stages[cur].BaseImage) {
+				break
+			}
+		}
+		cur = base
+	}
+	return nil
+}
+
 func isRootUser(user string) bool {
-	u := strings.TrimSpace(strings.ToLower(user))
-	return u == "" || u == "root" || u == "0" || u == "0:0" || strings.HasPrefix(u, "0:") || strings.HasPrefix(u, "root:")
+	name, _, _ := strings.Cut(strings.TrimSpace(user), ":")
+	if name == "" || strings.EqualFold(name, "root") {
+		return true
+	}
+	uid, err := strconv.Atoi(name)
+	return err == nil && uid == 0
 }

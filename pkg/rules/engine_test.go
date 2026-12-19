@@ -25,7 +25,7 @@ func TestEngineScanCompose(t *testing.T) {
 		Compose:    parsed,
 	}
 
-	findings, err := Scan(ctx)
+	findings, err := Scan(t.Context(), ctx)
 	if err != nil {
 		t.Fatalf("unexpected scan error: %v", err)
 	}
@@ -41,8 +41,8 @@ func TestEngineScanCompose(t *testing.T) {
 		}
 	}
 
-	// Top finding should be CRITICAL (RULE-001)
-	if findings[0].Severity != SeverityCritical || findings[0].RuleID != "RULE-001" {
-		t.Errorf("expected top finding to be RULE-001 CRITICAL, got %s %s", findings[0].RuleID, findings[0].Severity)
+	// Both are CRITICAL; privileged comes first because it is on the earlier line
+	if findings[0].Severity != SeverityCritical || findings[0].RuleID != "RULE-007" || findings[1].RuleID != "RULE-001" {
+		t.Errorf("expected RULE-007 then RULE-001, got %s", ruleIDs(findings))
 	}
 }

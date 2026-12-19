@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
 // VolumeMount represents a mounted volume or bind mount in a service.
@@ -44,6 +42,7 @@ type ServiceConfig struct {
 	UserLine        int           `json:"userLine,omitempty"`
 	HasUser         bool          `json:"hasUser"`
 	Privileged      bool          `json:"privileged,omitempty"`
+	PrivilegedValue string        `json:"privilegedValue,omitempty"` // as written; may be an unresolved variable
 	PrivilegedLine  int           `json:"privilegedLine,omitempty"`
 	CapAdd          []string      `json:"capAdd,omitempty"`
 	CapAddLine      int           `json:"capAddLine,omitempty"`
@@ -57,9 +56,6 @@ type ServiceConfig struct {
 	Deploy          *DeployConfig `json:"deploy,omitempty"`
 	MemLimit        string        `json:"memLimit,omitempty"`
 	CPUs            string        `json:"cpus,omitempty"`
-
-	// RawNode preserves the underlying YAML AST node for this service.
-	RawNode *yaml.Node `json:"-"`
 }
 
 // ParsedCompose is the structured representation of a parsed docker-compose file.
@@ -68,9 +64,6 @@ type ParsedCompose struct {
 	Version  string          `json:"version,omitempty"`
 	Services []ServiceConfig `json:"services"`
 	Warnings []string        `json:"warnings,omitempty"`
-
-	// RawNode preserves the root YAML document AST.
-	RawNode *yaml.Node `json:"-"`
 }
 
 // ToJSON formats the parsed Compose file as indented JSON.

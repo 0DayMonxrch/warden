@@ -1,3 +1,4 @@
 agy/
 *.exe
+/warden
 bin/

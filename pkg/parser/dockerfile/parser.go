@@ -18,7 +18,7 @@ func Parse(r io.Reader) (*ParsedDockerfile, error) {
 		return nil, fmt.Errorf("failed to parse dockerfile: %w", err)
 	}
 
-	return fromBuildKitResult(result, "")
+	return fromBuildKitResult(result)
 }
 
 // ParseBytes parses Dockerfile content from raw bytes.
@@ -28,28 +28,25 @@ func ParseBytes(data []byte) (*ParsedDockerfile, error) {
 
 // ParseFile reads and parses a Dockerfile from the specified filesystem path.
 func ParseFile(path string) (*ParsedDockerfile, error) {
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open dockerfile at %s: %w", path, err)
+		return nil, fmt.Errorf("failed to read dockerfile: %w", err)
 	}
-	defer f.Close()
-
-	result, err := parser.Parse(f)
+	parsed, err := ParseBytes(data)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse dockerfile at %s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-
-	return fromBuildKitResult(result, path)
+	parsed.FilePath = path
+	return parsed, nil
 }
 
 // fromBuildKitResult maps the low-level BuildKit parse tree into Warden's ParsedDockerfile model.
-func fromBuildKitResult(res *parser.Result, filePath string) (*ParsedDockerfile, error) {
+func fromBuildKitResult(res *parser.Result) (*ParsedDockerfile, error) {
 	if res == nil || res.AST == nil {
 		return nil, fmt.Errorf("empty or invalid parse result")
 	}
 
 	parsed := &ParsedDockerfile{
-		FilePath:    filePath,
 		EscapeToken: string(res.EscapeToken),
 		RawResult:   res,
 	}
@@ -144,11 +141,4 @@ func parseFromArgs(args []string) (string, string) {
 	}
 
 	return baseImage, stageName
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }

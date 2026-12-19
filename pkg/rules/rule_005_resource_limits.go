@@ -2,6 +2,7 @@ package rules
 
 import (
 	"fmt"
+	"strings"
 )
 
 type Rule005ResourceLimits struct{}
@@ -23,11 +24,11 @@ func (r *Rule005ResourceLimits) Severity() Severity {
 }
 
 func (r *Rule005ResourceLimits) Description() string {
-	return "Lack of CPU, memory, restart, or process limits makes the host vulnerable to Denial of Service (DoS) attacks."
+	return "Lack of CPU or memory limits makes the host vulnerable to Denial of Service (DoS) attacks."
 }
 
 func (r *Rule005ResourceLimits) Mitigation() string {
-	return "Define 'cpus', 'memory', restart limits, and ulimits (nofile, nproc) in your container specification."
+	return "Define CPU and memory limits with 'cpus' and 'mem_limit', or under 'deploy.resources.limits'."
 }
 
 func (r *Rule005ResourceLimits) AttackVector() string {
@@ -46,14 +47,14 @@ func (r *Rule005ResourceLimits) Evaluate(ctx *ScanContext) ([]Finding, error) {
 	var findings []Finding
 
 	for _, svc := range ctx.Compose.Services {
-		hasCPU := svc.CPUs != ""
-		hasMemory := svc.MemLimit != ""
+		hasCPU := isLimited(svc.CPUs)
+		hasMemory := isLimited(svc.MemLimit)
 
 		if svc.Deploy != nil && svc.Deploy.Resources != nil && svc.Deploy.Resources.Limits != nil {
-			if svc.Deploy.Resources.Limits.CPUs != "" {
+			if isLimited(svc.Deploy.Resources.Limits.CPUs) {
 				hasCPU = true
 			}
-			if svc.Deploy.Resources.Limits.Memory != "" {
+			if isLimited(svc.Deploy.Resources.Limits.Memory) {
 				hasMemory = true
 			}
 		}
@@ -73,7 +74,7 @@ func (r *Rule005ResourceLimits) Evaluate(ctx *ScanContext) ([]Finding, error) {
 				Severity:     r.Severity(),
 				TargetFile:   ctx.FilePath,
 				Line:         svc.Line,
-				Message:      fmt.Sprintf("Service %q is missing resource limits (%v)", svc.Name, missing),
+				Message:      fmt.Sprintf("Service %q is missing resource limits (%s)", svc.Name, strings.Join(missing, ", ")),
 				Mitigation:   r.Mitigation(),
 				AttackVector: r.AttackVector(),
 			})
@@ -81,4 +82,10 @@ func (r *Rule005ResourceLimits) Evaluate(ctx *ScanContext) ([]Finding, error) {
 	}
 
 	return findings, nil
+}
+
+// isLimited reports whether a limit is set and non-zero; Docker treats zero as unlimited.
+func isLimited(v string) bool {
+	number := strings.TrimRight(strings.ToLower(strings.TrimSpace(v)), "bkmgt")
+	return strings.Trim(number, "0.") != ""
 }

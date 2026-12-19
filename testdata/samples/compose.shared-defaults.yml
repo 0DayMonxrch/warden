@@ -1,0 +1,19 @@
+# Hardening comes from a merged block. "worker" weakens it again.
+x-hardened: &hardened
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges=true]
+  cpus: "0.25"
+  mem_limit: 128m
+
+services:
+  web:
+    <<: *hardened
+    image: ghcr.io/example/web:1.4.2
+
+  worker:
+    <<: *hardened
+    image: ghcr.io/example/worker:1.4.2
+    user: "0:0" # want: RULE-002
+    cap_add: [SYS_PTRACE] # want: RULE-003

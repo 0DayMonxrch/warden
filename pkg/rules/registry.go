@@ -63,12 +63,3 @@ func GetRuleByID(id string) (Rule, bool) {
 	r, exists := registry[id]
 	return r, exists
 }
-
-// ResetRegistry clears the registry (primarily useful for isolated testing).
-func ResetRegistry() {
-	registryMu.Lock()
-	defer registryMu.Unlock()
-
-	registry = make(map[string]Rule)
-	order = nil
-}
