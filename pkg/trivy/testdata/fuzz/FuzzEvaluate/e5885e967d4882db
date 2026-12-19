@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("\x01=1\nFROM alAineV AS $\x00:$e:SV AS $")

@@ -2,7 +2,7 @@
 
 A lightweight, AST-based static security analyzer for your **Dockerfiles** and **Docker Compose** files, written in Go.
 
-I am building Warden to understand container internals and security engineering from first principles. Instead of relying on brittle regex matching or heavyweight external policy engines, Warden parses input files into typed Abstract Syntax Trees (ASTs) and runs compiled-in Go rules that map directly to real-world container breakout and privilege escalation attack vectors.
+I am building Warden to understand container internals and security engineering from first principles. Instead of relying on brittle regex matching, Warden parses input files into typed Abstract Syntax Trees (ASTs). It runs its own Go rules, which map directly to real-world container breakout and privilege escalation attack vectors, and for Dockerfiles also the rules published by [trivy-checks](https://github.com/aquasecurity/trivy-checks).
 
 ---
 
@@ -12,13 +12,13 @@ Most simple linters just regex-match strings like `USER` or `privileged`. That b
 
 Warden takes a compiler-inspired approach:
 - **Real Parsers**: Upstream BuildKit (`github.com/moby/buildkit/frontend/dockerfile/parser`) for Dockerfiles, and `gopkg.in/yaml.v3` AST nodes for Compose files to retain exact line numbers.
-- **Attack-Driven Rules**: Every single rule exists because it prevents a specific, documented container escape or takeover technique.
+- **Attack-Driven Rules**: Every native rule exists because it prevents a specific, documented container escape or takeover technique.
 - **Zero Runtime Dependencies**: Compiles into a single static Go binary.
 - **Deterministic Pipeline**: Every scan validates syntax, exports the parsed AST to `results/parsed-output.json`, and outputs machine-readable JSON alongside human-readable reports with actionable mitigations.
 
 ---
 
-## The Rules (v1)
+## Native Rules
 
 | Rule ID | Severity | Target | Misconfiguration | Concrete Attack Prevented |
 | :--- | :--- | :--- | :--- | :--- |
@@ -29,6 +29,18 @@ Warden takes a compiler-inspired approach:
 | **`RULE-005`** | `HIGH` | `docker-compose.yml` | Missing Resource Limits | **Denial of Service (Host Starvation)**: Unbounded CPU/memory lets runaway processes monopolize resources, starving neighboring containers and triggering the host Linux OOM killer against critical daemons. |
 | **`RULE-006`** | `MEDIUM` | `docker-compose.yml` | Writable Root Filesystem | **Malware Persistence**: Without `read_only: true`, an attacker executing code can modify binaries, drop webshells, or tamper with application configs. |
 | **`RULE-007`** | `CRITICAL` | `docker-compose.yml` | Privileged Container | **Host Takeover via Host Devices**: `privileged: true` exposes host devices and disables seccomp and AppArmor, so a process can mount the host disk and write to it. |
+
+## Imported Rules
+
+Dockerfiles are also checked against Trivy's Dockerfile rules (IDs starting with `DS-`), run with [Open Policy Agent](https://www.openpolicyagent.org/). Trivy publishes no Compose rules, so Compose files use the native rules only.
+
+A copy of the rules is built into the binary, so scanning works offline. To get newer ones:
+```bash
+./warden rules update
+```
+The download is verified and compiled before it replaces the rules in use. Each report names the ruleset version and digest. To pin a pipeline to one version, pass the digest printed by the update: `./warden rules update --ref sha256:...`.
+
+`DS-0002` (root user) is skipped because `RULE-002` is stricter. Imported rules cannot use the network.
 
 ---
 
@@ -176,6 +188,7 @@ warden/
 │   ├── parser/
 │   │   ├── compose/        # YAML AST adapter for docker-compose with line attribution
 │   │   └── dockerfile/     # BuildKit frontend AST adapter for Dockerfiles
+│   ├── trivy/              # trivy-checks import: Rego engine, download, embedded copy
 │   ├── report/             # Formatters for CLI, scan-output.json, and scan-output.txt
 │   └── rules/              # Compiled-in Rule engine, registry, and checks RULE-001..007
 ├── rulesets/

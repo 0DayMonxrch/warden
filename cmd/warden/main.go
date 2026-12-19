@@ -1,13 +1,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/0DayMonxrch/warden/pkg/parser/compose"
 	"github.com/0DayMonxrch/warden/pkg/parser/dockerfile"
@@ -29,6 +32,7 @@ type scanOptions struct {
 	parseOptions
 	threshold string
 	ci        bool
+	rulesDir  string
 }
 
 func newRootCmd() *cobra.Command {
@@ -40,6 +44,7 @@ func newRootCmd() *cobra.Command {
 
 	rootCmd.AddCommand(newParseCmd())
 	rootCmd.AddCommand(newScanCmd())
+	rootCmd.AddCommand(newRulesCmd())
 	return rootCmd
 }
 
@@ -71,7 +76,7 @@ func newScanCmd() *cobra.Command {
 		Use:   "scan [file]",
 		Short: "Scan a Dockerfile or Docker Compose file for security misconfigurations",
 		Long: `Scan performs full static analysis against the target configuration using
-Warden's compiled-in rule registry, persists results in results/, and gates CI pipelines.`,
+Warden's own rules and, for Dockerfiles, imported trivy-checks rules, persists results in results/, and gates CI pipelines.`,
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -83,6 +88,7 @@ Warden's compiled-in rule registry, persists results in results/, and gates CI p
 	cmd.Flags().StringVarP(&opts.format, "format", "f", "text", "Console output format ('text' or 'json')")
 	cmd.Flags().StringVarP(&opts.threshold, "severity-threshold", "s", "HIGH", "CI failure threshold ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW')")
 	cmd.Flags().StringVarP(&opts.outputDir, "output-dir", "o", "results", "Directory to persist scan results")
+	cmd.Flags().StringVar(&opts.rulesDir, "rules-dir", "", "Directory with imported rules (default: user config directory)")
 	cmd.Flags().BoolVar(&opts.ci, "ci", false, "Enable CI mode: exit with code 1 if findings meet or exceed severity threshold")
 
 	return cmd
@@ -254,11 +260,10 @@ func runScan(cmd *cobra.Command, args []string, opts scanOptions) error {
 		return err
 	}
 
-	findings, err := rules.Scan(t.ctx)
+	rep, err := scanTarget(cmd.Context(), t, opts.rulesDir)
 	if err != nil {
 		return fmt.Errorf("scan error: %w", err)
 	}
-	rep := report.NewReport(t.ctx.FilePath, t.ctx.TargetType, findings)
 
 	if opts.outputDir != "" {
 		if err := report.WriteFile(opts.outputDir, "parsed-output.json", t.json); err != nil {
@@ -280,7 +285,7 @@ func runScan(cmd *cobra.Command, args []string, opts scanOptions) error {
 		return err
 	}
 
-	if opts.ci && slices.ContainsFunc(findings, func(f rules.Finding) bool {
+	if opts.ci && slices.ContainsFunc(rep.Findings, func(f rules.Finding) bool {
 		return f.Severity.MeetsThreshold(threshold)
 	}) {
 		return fmt.Errorf("CI gate failed: findings at or above %s severity detected", threshold)
@@ -289,7 +294,10 @@ func runScan(cmd *cobra.Command, args []string, opts scanOptions) error {
 }
 
 func main() {
-	if err := newRootCmd().Execute(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := newRootCmd().ExecuteContext(ctx); err != nil {
+		stop()
 		os.Exit(1)
 	}
 }

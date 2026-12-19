@@ -1,0 +1,19 @@
+# Monitoring agents usually ask for broad host access.
+services:
+  cadvisor: # want: RULE-002 RULE-003 RULE-004 RULE-005 RULE-006
+    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    privileged: "yes" # want: RULE-007
+    volumes:
+      - /:/rootfs:ro # want: RULE-001
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+
+  # No rule covers host namespaces yet, so pid and network_mode go unreported.
+  node-exporter: # want: RULE-005
+    image: prom/node-exporter:v1.8.2
+    user: "65534"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pid: host
+    network_mode: host

@@ -9,6 +9,7 @@ import (
 
 func run(t *testing.T, args ...string) error {
 	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir()) // ignore rules installed by the developer
 	cmd := newRootCmd()
 	cmd.SetOut(&bytes.Buffer{})
 	cmd.SetErr(&bytes.Buffer{})
@@ -56,5 +57,23 @@ func TestParseReportsWriteFailure(t *testing.T) {
 	}
 	if err := run(t, "parse", filepath.Join("..", "..", "testdata", "Dockerfile.sample"), "-o", notDir); err == nil {
 		t.Error("write failure was swallowed")
+	}
+}
+
+// Minimal CI containers often have no HOME. Nothing can be installed there, so the
+// embedded rules apply.
+func TestScanWithoutConfigDir(t *testing.T) {
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	target, err := loadTarget([]string{filepath.Join("..", "..", "testdata", "samples", "Dockerfile.go-service")}, "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := scanTarget(t.Context(), target, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Ruleset == "" {
+		t.Error("imported rules were not used")
 	}
 }

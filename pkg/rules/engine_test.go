@@ -25,7 +25,7 @@ func TestEngineScanCompose(t *testing.T) {
 		Compose:    parsed,
 	}
 
-	findings, err := Scan(ctx)
+	findings, err := Scan(t.Context(), ctx)
 	if err != nil {
 		t.Fatalf("unexpected scan error: %v", err)
 	}

@@ -23,6 +23,7 @@ type Report struct {
 	TargetFile string          `json:"targetFile"`
 	TargetType string          `json:"targetType"`
 	ScannedAt  string          `json:"scannedAt"`
+	Ruleset    string          `json:"ruleset,omitempty"` // imported rules used, if any
 	Summary    Summary         `json:"summary"`
 	Findings   []rules.Finding `json:"findings"`
 }
@@ -76,6 +77,9 @@ func (r *Report) ToHumanReadable() string {
 	sb.WriteString(fmt.Sprintf("Target File : %s\n", escapeField(r.TargetFile)))
 	sb.WriteString(fmt.Sprintf("Target Type : %s\n", r.TargetType))
 	sb.WriteString(fmt.Sprintf("Scanned At  : %s\n", r.ScannedAt))
+	if r.Ruleset != "" {
+		sb.WriteString(fmt.Sprintf("Ruleset     : %s\n", escapeField(r.Ruleset)))
+	}
 	sb.WriteString("--------------------------------------------------------------------------------\n")
 	sb.WriteString(fmt.Sprintf("Summary: %d findings [CRITICAL: %d, HIGH: %d, MEDIUM: %d, LOW: %d]\n",
 		r.Summary.Total, r.Summary.Critical, r.Summary.High, r.Summary.Medium, r.Summary.Low))

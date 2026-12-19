@@ -28,7 +28,7 @@ func scanCompose(t *testing.T, src string) []Finding {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	findings, err := Scan(&ScanContext{FilePath: "compose.yml", TargetType: TargetCompose, Compose: parsed})
+	findings, err := Scan(t.Context(), &ScanContext{FilePath: "compose.yml", TargetType: TargetCompose, Compose: parsed})
 	if err != nil {
 		t.Fatalf("scan: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestDockerfileUser(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			findings, err := Scan(&ScanContext{TargetType: TargetDockerfile, Dockerfile: parsed})
+			findings, err := Scan(t.Context(), &ScanContext{TargetType: TargetDockerfile, Dockerfile: parsed})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -150,7 +150,7 @@ func TestScanFailsClosed(t *testing.T) {
 		"missing dockerfile": {TargetType: TargetDockerfile},
 		"unknown target":     {TargetType: "terraform"},
 	} {
-		if _, err := Scan(ctx); err == nil {
+		if _, err := Scan(t.Context(), ctx); err == nil {
 			t.Errorf("%s: want error, got nil", name)
 		}
 	}
