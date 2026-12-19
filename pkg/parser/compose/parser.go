@@ -1,9 +1,12 @@
 package compose
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,97 +23,108 @@ func Parse(r io.Reader) (*ParsedCompose, error) {
 	return ParseBytes(data)
 }
 
-// ParseBytes parses Docker Compose content from raw bytes.
+// ParseBytes parses every YAML document in data. Input that is not a Compose file is
+// an error: returning an empty result would be reported as a clean scan.
 func ParseBytes(data []byte) (*ParsedCompose, error) {
-	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("failed to parse YAML syntax: %w", err)
+	parsed := &ParsedCompose{}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	res := &resolver{}
+	hasServices := false
+
+	for {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse YAML syntax: %w", err)
+		}
+		if len(doc.Content) == 0 || doc.Content[0].Tag == "!!null" {
+			continue
+		}
+
+		root, err := res.resolve(doc.Content[0], 0)
+		if err != nil {
+			return nil, fmt.Errorf("failed to resolve YAML: %w", err)
+		}
+		if root.Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("line %d: expected a top-level mapping", root.Line)
+		}
+
+		for i := 0; i < len(root.Content); i += 2 {
+			key, val := root.Content[i], root.Content[i+1]
+			switch key.Value {
+			case "version":
+				parsed.Version = val.Value
+			case "services":
+				services, err := parseServices(val)
+				if err != nil {
+					return nil, err
+				}
+				hasServices = true
+				// Documents are evaluated separately, not merged by service name.
+				parsed.Services = append(parsed.Services, services...)
+			}
+		}
 	}
 
-	return fromYAMLNode(&root, "")
+	if !hasServices {
+		return nil, errors.New("no top-level 'services' mapping: not a Compose file")
+	}
+	return parsed, nil
 }
 
 // ParseFile reads and parses a Docker Compose file from the given path.
 func ParseFile(path string) (*ParsedCompose, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read compose file at %s: %w", path, err)
+		return nil, fmt.Errorf("failed to read compose file: %w", err)
 	}
-
-	var root yaml.Node
-	if err := yaml.Unmarshal(data, &root); err != nil {
-		return nil, fmt.Errorf("failed to parse YAML syntax at %s: %w", path, err)
+	parsed, err := ParseBytes(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-
-	return fromYAMLNode(&root, path)
-}
-
-func fromYAMLNode(root *yaml.Node, filePath string) (*ParsedCompose, error) {
-	if root == nil {
-		return nil, fmt.Errorf("empty YAML document")
-	}
-
-	// Unwrap document node if present
-	docNode := root
-	if docNode.Kind == yaml.DocumentNode {
-		if len(docNode.Content) == 0 {
-			return nil, fmt.Errorf("empty YAML document")
-		}
-		docNode = docNode.Content[0]
-	}
-
-	if docNode.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("expected top-level YAML mapping, got kind %d", docNode.Kind)
-	}
-
-	parsed := &ParsedCompose{
-		FilePath: filePath,
-		RawNode:  root,
-	}
-
-	// Iterate top-level mapping keys
-	for i := 0; i < len(docNode.Content); i += 2 {
-		keyNode := docNode.Content[i]
-		valNode := docNode.Content[i+1]
-
-		switch keyNode.Value {
-		case "version":
-			parsed.Version = valNode.Value
-		case "services":
-			if valNode.Kind == yaml.MappingNode {
-				services, err := parseServices(valNode)
-				if err != nil {
-					return nil, err
-				}
-				parsed.Services = services
-			}
-		}
-	}
-
+	parsed.FilePath = path
 	return parsed, nil
 }
 
-func parseServices(servicesNode *yaml.Node) ([]ServiceConfig, error) {
-	var services []ServiceConfig
-
-	for i := 0; i < len(servicesNode.Content); i += 2 {
-		keyNode := servicesNode.Content[i]
-		valNode := servicesNode.Content[i+1]
-
-		svc := ServiceConfig{
-			Name:    keyNode.Value,
-			Line:    keyNode.Line,
-			RawNode: valNode,
-		}
-
-		if valNode.Kind == yaml.MappingNode {
-			parseServiceFields(&svc, valNode)
-		}
-
-		services = append(services, svc)
+func parseServices(node *yaml.Node) ([]ServiceConfig, error) {
+	if node.Kind != yaml.MappingNode {
+		return nil, fmt.Errorf("line %d: 'services' must be a mapping", node.Line)
 	}
 
+	services := make([]ServiceConfig, 0, len(node.Content)/2)
+	for i := 0; i < len(node.Content); i += 2 {
+		key, val := node.Content[i], node.Content[i+1]
+		if val.Kind != yaml.MappingNode && val.Tag != "!!null" {
+			return nil, fmt.Errorf("line %d: service %q must be a mapping", key.Line, key.Value)
+		}
+
+		svc := ServiceConfig{Name: key.Value, Line: key.Line}
+		parseServiceFields(&svc, val)
+		services = append(services, svc)
+	}
 	return services, nil
+}
+
+// isTrue and isFalse accept the boolean spellings Compose casts from strings.
+// A value matching neither (such as an unresolved ${VAR}) is unknown, and callers
+// must pick the insecure reading.
+func isTrue(s string) bool {
+	switch strings.ToLower(s) {
+	case "true", "yes", "y", "on", "1", "t":
+		return true
+	}
+	return false
+}
+
+func isFalse(s string) bool {
+	switch strings.ToLower(s) {
+	case "false", "no", "n", "off", "0", "f", "", "null", "~":
+		return true
+	}
+	return false
 }
 
 func parseServiceFields(svc *ServiceConfig, node *yaml.Node) {
@@ -128,7 +142,8 @@ func parseServiceFields(svc *ServiceConfig, node *yaml.Node) {
 			svc.HasUser = true
 
 		case "privileged":
-			svc.Privileged = (valNode.Value == "true")
+			svc.Privileged = !isFalse(valNode.Value)
+			svc.PrivilegedValue = valNode.Value
 			svc.PrivilegedLine = keyNode.Line
 
 		case "cap_add":
@@ -144,7 +159,7 @@ func parseServiceFields(svc *ServiceConfig, node *yaml.Node) {
 			svc.SecurityOptLine = keyNode.Line
 
 		case "read_only":
-			ro := (valNode.Value == "true")
+			ro := isTrue(valNode.Value)
 			svc.ReadOnly = &ro
 			svc.ReadOnlyLine = keyNode.Line
 
@@ -192,7 +207,7 @@ func parseVolumes(node *yaml.Node) []VolumeMount {
 			if len(parts) >= 2 {
 				m.Source = parts[0]
 				m.Target = parts[1]
-				if len(parts) >= 3 && strings.Contains(parts[2], "ro") {
+				if len(parts) >= 3 && slices.Contains(strings.Split(parts[2], ","), "ro") {
 					m.ReadOnly = true
 				}
 			} else if len(parts) == 1 {
@@ -213,7 +228,7 @@ func parseVolumes(node *yaml.Node) []VolumeMount {
 				case "target":
 					m.Target = v
 				case "read_only":
-					m.ReadOnly = (v == "true")
+					m.ReadOnly = isTrue(v)
 				}
 			}
 			m.Raw = fmt.Sprintf("%s:%s", m.Source, m.Target)
