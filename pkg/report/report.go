@@ -3,8 +3,6 @@ package report
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -31,6 +29,10 @@ type Report struct {
 
 // NewReport constructs a Report from findings and computes summary totals.
 func NewReport(targetFile string, targetType rules.TargetType, findings []rules.Finding) *Report {
+	if findings == nil {
+		findings = []rules.Finding{} // encode as [] rather than null
+	}
+
 	rep := &Report{
 		TargetFile: targetFile,
 		TargetType: string(targetType),
@@ -71,7 +73,7 @@ func (r *Report) ToHumanReadable() string {
 	sb.WriteString("================================================================================\n")
 	sb.WriteString("                          WARDEN SECURITY SCAN REPORT                           \n")
 	sb.WriteString("================================================================================\n")
-	sb.WriteString(fmt.Sprintf("Target File : %s\n", r.TargetFile))
+	sb.WriteString(fmt.Sprintf("Target File : %s\n", escapeField(r.TargetFile)))
 	sb.WriteString(fmt.Sprintf("Target Type : %s\n", r.TargetType))
 	sb.WriteString(fmt.Sprintf("Scanned At  : %s\n", r.ScannedAt))
 	sb.WriteString("--------------------------------------------------------------------------------\n")
@@ -94,39 +96,26 @@ func (r *Report) ToHumanReadable() string {
 		}
 
 		sb.WriteString(fmt.Sprintf("[%d] [%-8s] %s: %s\n", i+1, f.Severity, f.RuleID, f.RuleName))
-		sb.WriteString(fmt.Sprintf("    Location     : %s (%s)\n", f.TargetFile, lineInfo))
-		sb.WriteString(fmt.Sprintf("    Finding      : %s\n", f.Message))
+		sb.WriteString(fmt.Sprintf("    Location     : %s (%s)\n", escapeField(f.TargetFile), lineInfo))
+		sb.WriteString(fmt.Sprintf("    Finding      : %s\n", escapeField(f.Message)))
 		if f.AttackVector != "" {
-			sb.WriteString(fmt.Sprintf("    Attack Vector: %s\n", f.AttackVector))
+			sb.WriteString(fmt.Sprintf("    Attack Vector: %s\n", escapeField(f.AttackVector)))
 		}
-		sb.WriteString(fmt.Sprintf("    Mitigation   : %s\n", f.Mitigation))
+		sb.WriteString(fmt.Sprintf("    Mitigation   : %s\n", escapeField(f.Mitigation)))
 		sb.WriteString("--------------------------------------------------------------------------------\n")
 	}
 
 	return sb.String()
 }
 
-// SaveWrites stores the machine-readable JSON and human-readable text reports to the specified directory.
+// Save stores the JSON and human-readable text reports in outputDir.
 func (r *Report) Save(outputDir string) error {
-	if err := os.MkdirAll(outputDir, 0755); err != nil {
-		return fmt.Errorf("failed to create results directory %s: %w", outputDir, err)
-	}
-
 	jsonContent, err := r.ToJSON()
 	if err != nil {
 		return err
 	}
-
-	jsonPath := filepath.Join(outputDir, "scan-output.json")
-	if err := os.WriteFile(jsonPath, []byte(jsonContent), 0644); err != nil {
-		return fmt.Errorf("failed to write %s: %w", jsonPath, err)
+	if err := WriteFile(outputDir, "scan-output.json", jsonContent); err != nil {
+		return err
 	}
-
-	txtContent := r.ToHumanReadable()
-	txtPath := filepath.Join(outputDir, "scan-output.txt")
-	if err := os.WriteFile(txtPath, []byte(txtContent), 0644); err != nil {
-		return fmt.Errorf("failed to write %s: %w", txtPath, err)
-	}
-
-	return nil
+	return WriteFile(outputDir, "scan-output.txt", r.ToHumanReadable())
 }

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/0DayMonxrch/warden/pkg/parser/compose"
@@ -14,24 +16,26 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var (
-	parseType      string
-	parseFormat    string
-	parseOutputDir string
+// maxInputSize bounds memory use on hostile or accidental input such as /dev/zero.
+const maxInputSize = 10 << 20
 
-	scanType      string
-	scanFormat    string
-	scanThreshold string
-	scanOutputDir string
-	scanCIMode    bool
-)
+type parseOptions struct {
+	targetType string
+	format     string
+	outputDir  string
+}
+
+type scanOptions struct {
+	parseOptions
+	threshold string
+	ci        bool
+}
 
 func newRootCmd() *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:   "warden",
-		Short: "Warden is a static security scanner for Dockerfiles and Kubernetes manifests",
-		Long: `Warden performs static security analysis on container definitions and orchestrator
-manifests to detect container-escape and privilege-escalation risks before deployment.`,
+		Short: "Warden is a static security scanner for Dockerfiles and Docker Compose files",
+		Long:  `Warden performs static security analysis on container definitions to detect container-escape and privilege-escalation risks before deployment.`,
 	}
 
 	rootCmd.AddCommand(newParseCmd())
@@ -40,6 +44,7 @@ manifests to detect container-escape and privilege-escalation risks before deplo
 }
 
 func newParseCmd() *cobra.Command {
+	var opts parseOptions
 	cmd := &cobra.Command{
 		Use:   "parse [file]",
 		Short: "Parse a Dockerfile or Docker Compose file into an AST",
@@ -48,17 +53,20 @@ Abstract Syntax Tree (AST), outputting either human-readable formatted text or J
 and storing the AST under results/parsed-output.json.`,
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
-		RunE:         runParse,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runParse(cmd, args, opts)
+		},
 	}
 
-	cmd.Flags().StringVarP(&parseType, "type", "t", "auto", "Target artifact type ('auto', 'dockerfile', 'compose')")
-	cmd.Flags().StringVarP(&parseFormat, "format", "f", "text", "Output format ('text' or 'json')")
-	cmd.Flags().StringVarP(&parseOutputDir, "output-dir", "o", "results", "Directory to persist parsed AST output")
+	cmd.Flags().StringVarP(&opts.targetType, "type", "t", "auto", "Target artifact type ('auto', 'dockerfile', 'compose')")
+	cmd.Flags().StringVarP(&opts.format, "format", "f", "text", "Output format ('text' or 'json')")
+	cmd.Flags().StringVarP(&opts.outputDir, "output-dir", "o", "results", "Directory to persist parsed AST output")
 
 	return cmd
 }
 
 func newScanCmd() *cobra.Command {
+	var opts scanOptions
 	cmd := &cobra.Command{
 		Use:   "scan [file]",
 		Short: "Scan a Dockerfile or Docker Compose file for security misconfigurations",
@@ -66,14 +74,16 @@ func newScanCmd() *cobra.Command {
 Warden's compiled-in rule registry, persists results in results/, and gates CI pipelines.`,
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
-		RunE:         runScan,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runScan(cmd, args, opts)
+		},
 	}
 
-	cmd.Flags().StringVarP(&scanType, "type", "t", "auto", "Target artifact type ('auto', 'dockerfile', 'compose')")
-	cmd.Flags().StringVarP(&scanFormat, "format", "f", "text", "Console output format ('text' or 'json')")
-	cmd.Flags().StringVarP(&scanThreshold, "severity-threshold", "s", "HIGH", "CI failure threshold ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW')")
-	cmd.Flags().StringVarP(&scanOutputDir, "output-dir", "o", "results", "Directory to persist scan results")
-	cmd.Flags().BoolVar(&scanCIMode, "ci", false, "Enable CI mode: exit with code 1 if findings meet or exceed severity threshold")
+	cmd.Flags().StringVarP(&opts.targetType, "type", "t", "auto", "Target artifact type ('auto', 'dockerfile', 'compose')")
+	cmd.Flags().StringVarP(&opts.format, "format", "f", "text", "Console output format ('text' or 'json')")
+	cmd.Flags().StringVarP(&opts.threshold, "severity-threshold", "s", "HIGH", "CI failure threshold ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW')")
+	cmd.Flags().StringVarP(&opts.outputDir, "output-dir", "o", "results", "Directory to persist scan results")
+	cmd.Flags().BoolVar(&opts.ci, "ci", false, "Enable CI mode: exit with code 1 if findings meet or exceed severity threshold")
 
 	return cmd
 }
@@ -112,176 +122,169 @@ func detectTargetType(filePath string, data []byte, requestedType string) (rules
 
 func readInput(args []string) (string, []byte, error) {
 	if len(args) == 0 || args[0] == "-" {
-		stat, _ := os.Stdin.Stat()
-		if (stat.Mode() & os.ModeCharDevice) != 0 {
-			return "", nil, fmt.Errorf("no file specified and no data piped via stdin. Usage: warden scan <path>")
-		}
-		data, err := io.ReadAll(os.Stdin)
+		stat, err := os.Stdin.Stat()
 		if err != nil {
-			return "", nil, fmt.Errorf("failed to read from stdin: %w", err)
+			return "", nil, fmt.Errorf("failed to inspect stdin: %w", err)
+		}
+		if stat.Mode()&os.ModeCharDevice != 0 {
+			return "", nil, errors.New("no file specified and no data piped via stdin. Usage: warden scan <path>")
+		}
+		data, err := readLimited(os.Stdin)
+		if err != nil {
+			return "", nil, fmt.Errorf("failed to read stdin: %w", err)
 		}
 		return "<stdin>", data, nil
 	}
 
-	filePath := args[0]
-	data, err := os.ReadFile(filePath)
+	f, err := os.Open(args[0])
 	if err != nil {
-		return "", nil, fmt.Errorf("failed to read file %s: %w", filePath, err)
+		return "", nil, err
 	}
-	return filePath, data, nil
+	defer f.Close()
+	data, err := readLimited(f)
+	if err != nil {
+		return "", nil, fmt.Errorf("failed to read %s: %w", args[0], err)
+	}
+	return args[0], data, nil
 }
 
-func runParse(cmd *cobra.Command, args []string) error {
+func readLimited(r io.Reader) ([]byte, error) {
+	data, err := io.ReadAll(io.LimitReader(r, maxInputSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxInputSize {
+		return nil, fmt.Errorf("input exceeds %d bytes", maxInputSize)
+	}
+	return data, nil
+}
+
+func parseFormat(s string) (string, error) {
+	format := strings.ToLower(strings.TrimSpace(s))
+	if format != "text" && format != "json" {
+		return "", fmt.Errorf("unsupported format %q: choose 'text' or 'json'", s)
+	}
+	return format, nil
+}
+
+// target is a parsed input file, ready to print or scan.
+type target struct {
+	ctx  *rules.ScanContext
+	json string
+	text string
+}
+
+func loadTarget(args []string, requestedType string) (*target, error) {
 	filePath, data, err := readInput(args)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	targetType, err := detectTargetType(filePath, data, requestedType)
+	if err != nil {
+		return nil, err
 	}
 
-	targetType, err := detectTargetType(filePath, data, parseType)
+	t := &target{ctx: &rules.ScanContext{FilePath: filePath, TargetType: targetType}}
+	switch targetType {
+	case rules.TargetDockerfile:
+		parsed, err := dockerfile.ParseBytes(data)
+		if err != nil {
+			return nil, fmt.Errorf("dockerfile syntax error: %w", err)
+		}
+		parsed.FilePath = filePath
+		t.ctx.Dockerfile = parsed
+		t.text = parsed.ToHumanReadable()
+		t.json, err = parsed.ToJSON()
+		if err != nil {
+			return nil, err
+		}
+	case rules.TargetCompose:
+		parsed, err := compose.ParseBytes(data)
+		if err != nil {
+			return nil, fmt.Errorf("compose syntax error: %w", err)
+		}
+		parsed.FilePath = filePath
+		t.ctx.Compose = parsed
+		t.text = parsed.ToHumanReadable()
+		t.json, err = parsed.ToJSON()
+		if err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("no parser for target type %q", targetType)
+	}
+	return t, nil
+}
+
+func runParse(cmd *cobra.Command, args []string, opts parseOptions) error {
+	format, err := parseFormat(opts.format)
+	if err != nil {
+		return err
+	}
+	t, err := loadTarget(args, opts.targetType)
 	if err != nil {
 		return err
 	}
 
-	format := strings.ToLower(strings.TrimSpace(parseFormat))
-	if format != "text" && format != "json" {
-		return fmt.Errorf("unsupported format %q: choose 'text' or 'json'", parseFormat)
-	}
-
-	var parsedJSON string
-	var humanText string
-
-	if targetType == rules.TargetDockerfile {
-		parsed, parseErr := dockerfile.ParseBytes(data)
-		if parseErr != nil {
-			return fmt.Errorf("dockerfile parse error: %w", parseErr)
-		}
-		parsed.FilePath = filePath
-		parsedJSON, _ = parsed.ToJSON()
-		humanText = parsed.ToHumanReadable()
-	} else {
-		parsed, parseErr := compose.ParseBytes(data)
-		if parseErr != nil {
-			return fmt.Errorf("compose parse error: %w", parseErr)
-		}
-		parsed.FilePath = filePath
-		parsedJSON, _ = parsed.ToJSON()
-		humanText = parsed.ToHumanReadable()
-	}
-
-	// Persist to results/parsed-output.json
-	if parseOutputDir != "" {
-		if err := os.MkdirAll(parseOutputDir, 0755); err == nil {
-			_ = os.WriteFile(filepath.Join(parseOutputDir, "parsed-output.json"), []byte(parsedJSON), 0644)
+	if opts.outputDir != "" {
+		if err := report.WriteFile(opts.outputDir, "parsed-output.json", t.json); err != nil {
+			return err
 		}
 	}
 
 	if format == "json" {
-		fmt.Println(parsedJSON)
+		_, err = fmt.Fprintln(cmd.OutOrStdout(), t.json)
 	} else {
-		fmt.Print(humanText)
+		_, err = fmt.Fprint(cmd.OutOrStdout(), report.EscapeTerminal(t.text))
 	}
-
-	return nil
+	return err
 }
 
-func runScan(cmd *cobra.Command, args []string) error {
-	filePath, data, err := readInput(args)
+func runScan(cmd *cobra.Command, args []string, opts scanOptions) error {
+	format, err := parseFormat(opts.format)
 	if err != nil {
 		return err
 	}
-
-	targetType, err := detectTargetType(filePath, data, scanType)
-	if err != nil {
-		return err
-	}
-
-	format := strings.ToLower(strings.TrimSpace(scanFormat))
-	if format != "text" && format != "json" {
-		return fmt.Errorf("unsupported format %q: choose 'text' or 'json'", scanFormat)
-	}
-
-	threshold := rules.Severity(strings.ToUpper(strings.TrimSpace(scanThreshold)))
+	threshold := rules.Severity(strings.ToUpper(strings.TrimSpace(opts.threshold)))
 	if threshold.Level() == 0 {
-		return fmt.Errorf("invalid severity threshold %q: choose 'CRITICAL', 'HIGH', 'MEDIUM', or 'LOW'", scanThreshold)
+		return fmt.Errorf("invalid severity threshold %q: choose 'CRITICAL', 'HIGH', 'MEDIUM', or 'LOW'", opts.threshold)
+	}
+	t, err := loadTarget(args, opts.targetType)
+	if err != nil {
+		return err
 	}
 
-	scanCtx := &rules.ScanContext{
-		FilePath:   filePath,
-		TargetType: targetType,
+	findings, err := rules.Scan(t.ctx)
+	if err != nil {
+		return fmt.Errorf("scan error: %w", err)
 	}
+	rep := report.NewReport(t.ctx.FilePath, t.ctx.TargetType, findings)
 
-	var parsedJSON string
-
-	// Step 1: Parse and validate syntax
-	if targetType == rules.TargetDockerfile {
-		parsed, parseErr := dockerfile.ParseBytes(data)
-		if parseErr != nil {
-			return fmt.Errorf("dockerfile syntax error: %w", parseErr)
+	if opts.outputDir != "" {
+		if err := report.WriteFile(opts.outputDir, "parsed-output.json", t.json); err != nil {
+			return err
 		}
-		parsed.FilePath = filePath
-		scanCtx.Dockerfile = parsed
-		parsedJSON, _ = parsed.ToJSON()
-	} else {
-		parsed, parseErr := compose.ParseBytes(data)
-		if parseErr != nil {
-			return fmt.Errorf("compose syntax error: %w", parseErr)
-		}
-		parsed.FilePath = filePath
-		scanCtx.Compose = parsed
-		parsedJSON, _ = parsed.ToJSON()
-	}
-
-	// Step 2: Store parsed output in results/parsed-output.json
-	if scanOutputDir != "" {
-		if err := os.MkdirAll(scanOutputDir, 0755); err != nil {
-			return fmt.Errorf("failed to create output directory %s: %w", scanOutputDir, err)
-		}
-		parsedPath := filepath.Join(scanOutputDir, "parsed-output.json")
-		if err := os.WriteFile(parsedPath, []byte(parsedJSON), 0644); err != nil {
-			return fmt.Errorf("failed to save parsed AST to %s: %w", parsedPath, err)
+		if err := rep.Save(opts.outputDir); err != nil {
+			return err
 		}
 	}
 
-	// Step 3: Run Rule Engine
-	findings, scanErr := rules.Scan(scanCtx)
-	if scanErr != nil {
-		return fmt.Errorf("scan error: %w", scanErr)
-	}
-
-	// Step 4: Generate Report and Persist in results/
-	rep := report.NewReport(filePath, targetType, findings)
-	if scanOutputDir != "" {
-		if err := rep.Save(scanOutputDir); err != nil {
-			return fmt.Errorf("failed to save scan reports: %w", err)
-		}
-	}
-
-	// Step 5: Render Console Output
+	out := rep.ToHumanReadable()
 	if format == "json" {
-		out, jsonErr := rep.ToJSON()
-		if jsonErr != nil {
-			return jsonErr
+		if out, err = rep.ToJSON(); err != nil {
+			return err
 		}
-		fmt.Println(out)
-	} else {
-		fmt.Print(rep.ToHumanReadable())
+		out += "\n"
+	}
+	if _, err := fmt.Fprint(cmd.OutOrStdout(), out); err != nil {
+		return err
 	}
 
-	// Step 6: CI Mode Gating
-	if scanCIMode {
-		hasViolation := false
-		for _, f := range findings {
-			if f.Severity.MeetsThreshold(threshold) {
-				hasViolation = true
-				break
-			}
-		}
-
-		if hasViolation {
-			return fmt.Errorf("CI gate failed: findings at or above %s severity detected", threshold)
-		}
+	if opts.ci && slices.ContainsFunc(findings, func(f rules.Finding) bool {
+		return f.Severity.MeetsThreshold(threshold)
+	}) {
+		return fmt.Errorf("CI gate failed: findings at or above %s severity detected", threshold)
 	}
-
 	return nil
 }
 
