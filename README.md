@@ -1,5 +1,7 @@
 # Warden 🛡️
 
+[![CI](https://github.com/0DayMonxrch/warden/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/0DayMonxrch/warden/actions/workflows/ci.yml)
+
 A static security scanner for **Dockerfiles**, **Docker Compose** files and **Kubernetes manifests**, written in Go. It finds misconfigurations that lead to container escape, privilege escalation and leaked secrets, and can fail a CI pipeline when it does.
 
 - **Scalable rules:** Dockerfiles are checked against 26 rules and Kubernetes manifests against 13 from [trivy-checks](https://github.com/aquasecurity/trivy-checks), run with [Open Policy Agent](https://www.openpolicyagent.org/). One command updates them, with no code change or rebuild.
@@ -45,7 +47,7 @@ Summary: 5 findings [CRITICAL: 1, HIGH: 1, MEDIUM: 2, LOW: 1]
 # Print JSON
 ./warden scan --format json testdata/samples/compose.web-stack.yml
 
-# CI gate: exit 1 on any finding at or above the threshold (default HIGH), exit 2 if the scan fails
+# CI gate: fail on any finding at or above the threshold (default HIGH)
 ./warden scan --ci --severity-threshold MEDIUM testdata/docker-compose.secure.yml
 
 # Download the latest trivy-checks rules
@@ -54,6 +56,14 @@ Summary: 5 findings [CRITICAL: 1, HIGH: 1, MEDIUM: 2, LOW: 1]
 # Show how Warden parses a file
 ./warden parse testdata/samples/Dockerfile.go-service
 ```
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The command finished and, with `--ci`, the gate passed |
+| 1 | `--ci` found something at or above the threshold |
+| 2 | Error: the input could not be read, a flag was wrong or the report could not be saved |
+
+v0.1.0 exits 1 for errors too.
 
 Reports are also saved to `results/`. Change that with `--output-dir <dir>`, or pass `--output-dir ""` to save nothing.
 
@@ -105,6 +115,8 @@ go test ./pkg/trivy -run '^$' -fuzz FuzzEvaluate -fuzztime 30s
 ```
 
 Files in [`testdata/samples`](testdata/samples) mark their expected findings in comments. The test checks rule IDs and line numbers.
+
+Every pull request must pass the tests with the race detector, `gofmt`, `go vet`, `staticcheck` and `govulncheck`. All five fuzz targets run for 10 minutes each week.
 
 ## Known limitations
 
