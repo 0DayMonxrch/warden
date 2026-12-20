@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Dockerfiles that use `ENV --unset` or `LABEL --unset` are scanned instead of rejected (BuildKit 0.35.2).
+
 ### Changed
 
 - Errors, such as an unreadable file or an unknown flag, now exit with code 2. Exit code 1 means only that the CI gate found something. Pipelines that check for exactly 1 on errors must be updated.
