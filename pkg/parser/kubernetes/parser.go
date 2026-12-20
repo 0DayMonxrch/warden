@@ -31,6 +31,25 @@ type Object struct {
 	Node *yaml.Node `json:"-"`
 }
 
+// Group returns the API group, which is empty for core kinds such as Pod.
+func (o Object) Group() string {
+	if group, _, ok := strings.Cut(o.APIVersion, "/"); ok {
+		return group
+	}
+	return ""
+}
+
+// Lookup follows a path of keys from the top of the object. It returns nil if one is missing.
+func (o Object) Lookup(path ...string) *yaml.Node {
+	n := o.Node
+	for _, key := range path {
+		if n = lookup(n, key); n == nil {
+			return nil
+		}
+	}
+	return n
+}
+
 // ParseBytes returns every object in data, including those inside lists.
 func ParseBytes(data []byte, file string) ([]Object, error) {
 	objs, err := parse(data, file)

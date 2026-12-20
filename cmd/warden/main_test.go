@@ -33,6 +33,8 @@ func TestScanGate(t *testing.T) {
 		{"kubernetes-pod.yml", []string{"--ci"}, false},
 		{"samples/k8s.disguised.yml", []string{"--ci"}, false},
 		{"samples/k8s.secure-web.yml", []string{"--ci", "-s", "LOW"}, true},
+		{"samples/k8s.rbac-path", []string{"--ci"}, false},
+		{"samples/k8s.rbac-path/1-deployment.yml", []string{"--ci", "-s", "LOW"}, true}, // harmless alone
 		{"Dockerfile.vulnerable", []string{"--ci"}, false},
 	} {
 		args := append([]string{"scan", fixture(tt.file), "-o", t.TempDir()}, tt.args...)

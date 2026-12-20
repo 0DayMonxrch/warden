@@ -57,6 +57,13 @@ type ScanContext struct {
 	Kubernetes []kubernetes.Object
 }
 
+// Location is a place in a scanned file that helps to explain a finding.
+type Location struct {
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Message string `json:"message"`
+}
+
 // Finding represents a single misconfiguration detected by a rule.
 type Finding struct {
 	RuleID       string   `json:"ruleId"`
@@ -68,6 +75,8 @@ type Finding struct {
 	Message      string   `json:"message"`
 	Mitigation   string   `json:"mitigation"`
 	AttackVector string   `json:"attackVector,omitempty"`
+
+	Related []Location `json:"related,omitempty"` // other objects on the attack path, in order
 }
 
 // Rule defines the interface for static security checks in Warden.

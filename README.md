@@ -5,6 +5,7 @@ A static security scanner for **Dockerfiles**, **Docker Compose** files and **Ku
 - **Scalable rules:** Dockerfiles are checked against 26 rules and Kubernetes manifests against 12 from [trivy-checks](https://github.com/aquasecurity/trivy-checks), run with [Open Policy Agent](https://www.openpolicyagent.org/). One command updates them, with no code change or rebuild.
 - **Real parsers, not regex:** BuildKit's own parser for Dockerfiles and a YAML syntax tree for Compose, so findings point to exact lines.
 - **Hard to bypass:** YAML aliases, merge keys and multi-document files are resolved before scanning. Input Warden cannot read is an error, never a clean result.
+- **Links files together:** a folder scan follows workload -> ServiceAccount -> binding -> role across manifests and reports workloads that could take over the cluster.
 - **Offline by default:** a verified copy of the rules is built into the binary.
 - **Fast:** about 34 ms for a Dockerfile or Kubernetes manifest and 4 ms for a Compose file.
 
@@ -39,7 +40,7 @@ Summary: 5 findings [CRITICAL: 1, HIGH: 1, MEDIUM: 2, LOW: 1]
 ./warden scan testdata/samples/compose.web-stack.yml
 
 # Scan a folder of Kubernetes manifests, including subfolders
-./warden scan testdata/samples
+./warden scan testdata/samples/k8s.rbac-path
 
 # Print JSON
 ./warden scan --format json testdata/samples/compose.web-stack.yml
@@ -61,12 +62,23 @@ Reports are also saved to `results/`. Change that with `--output-dir <dir>`, or 
 ```text
 Dockerfile   -> BuildKit parser -> trivy-checks rules (OPA) + RULE-002 --\
 Compose file -> YAML resolver   -> native Go rules RULE-001 to RULE-007 --+-> report + CI gate
-K8s manifest -> YAML resolver   -> trivy-checks rules (OPA) -------------/
+K8s manifest -> YAML resolver   -> trivy-checks rules (OPA) + RULE-008 --/
 ```
 
 **Rule updates are safe.** `warden rules update` checks the download against its SHA-256 digest and compiles it before it replaces the current rules. If anything fails, the old rules stay in use. Imported rules cannot access the network or environment. Every Dockerfile report names its ruleset, and `warden rules update --ref sha256:...` pins one version.
 
-**Native rules cover Compose**, because Trivy publishes none for it. Each one maps to a real attack:
+**Attack path across files.** The four files in [`testdata/samples/k8s.rbac-path`](testdata/samples/k8s.rbac-path) define one path. The Deployment passes when scanned alone; scanned as a folder, the report shows every step:
+
+```text
+[CRITICAL] RULE-008: Workload Can Take Over the Cluster Through RBAC
+    Location     : 1-deployment.yml (Line 3)
+    Finding      : Deployment "dashboard" runs as ServiceAccount "dashboard", which can read secrets in the whole cluster
+    Path         : -> ServiceAccount "dashboard" (2-serviceaccount.yml:1)
+                   -> ClusterRoleBinding "dashboard-reader" grants ClusterRole "reader" (3-binding.yml:1)
+                   -> ClusterRole "reader" can read secrets (4-role.yml:8)
+```
+
+**Native rules cover Compose**, because Trivy publishes none for it, and the Kubernetes attack path. Each one maps to a real attack:
 
 | Rule | Severity | Detects | Attack prevented |
 |---|---|---|---|
@@ -77,6 +89,7 @@ K8s manifest -> YAML resolver   -> trivy-checks rules (OPA) -------------/
 | RULE-005 | HIGH | No CPU or memory limit | Denial of service on the host |
 | RULE-006 | MEDIUM | Writable root filesystem | Tampering and malware persistence |
 | RULE-007 | CRITICAL | Privileged mode | Host takeover through host devices |
+| RULE-008 | CRITICAL | Kubernetes workload whose ServiceAccount can read secrets, create pods or change permissions | Cluster or namespace takeover with a stolen token |
 
 ## Testing
 
@@ -98,14 +111,14 @@ Each file in [`testdata/samples`](testdata/samples) marks its expected findings 
 - Variables such as `${VAR}` or `USER $APP_USER` are not resolved by the native rules. An unresolved `privileged` value is reported as privileged.
 - Compose `extends`, `include` and override files are not followed.
 - Folder scans cover Kubernetes manifests only. JSON files and symbolic links are skipped, and the report lists every skipped file. A file with broken YAML, such as a Helm template, fails the scan.
-- Helm, Kustomize and links between manifests are not supported.
+- Helm and Kustomize are not supported.
+- RULE-008 sees only the scanned files. Bindings to roles defined elsewhere are listed in the report but do not fail the CI gate. Bindings to groups such as `system:serviceaccounts` are not followed, and a missing namespace counts as `default`.
 
 ## Roadmap
 
-1. Multi-file Kubernetes scanning that links findings into attack paths
-2. LLM triage that suggests fixes, with secrets redacted and no effect on the CI gate
-3. Live hosted version
-4. Terraform and AWS configuration
+1. LLM triage that suggests fixes, with secrets redacted and no effect on the CI gate
+2. Live hosted version
+3. Terraform and AWS configuration
 
 ## License
 
