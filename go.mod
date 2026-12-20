@@ -3,7 +3,7 @@ module github.com/0DayMonxrch/warden
 go 1.27.1
 
 require (
-	github.com/moby/buildkit v0.33.1
+	github.com/moby/buildkit v0.35.2
 	github.com/open-policy-agent/opa v1.23.3
 	github.com/spf13/cobra v1.10.2
 	gopkg.in/yaml.v3 v3.0.1
