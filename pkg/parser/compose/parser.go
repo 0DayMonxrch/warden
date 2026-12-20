@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,16 +13,6 @@ import (
 
 	"github.com/0DayMonxrch/warden/pkg/parser/yamltree"
 )
-
-// Parse reads Docker Compose content from an io.Reader, parses the YAML AST,
-// and constructs a structured ParsedCompose representation.
-func Parse(r io.Reader) (*ParsedCompose, error) {
-	data, err := io.ReadAll(r)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read compose content: %w", err)
-	}
-	return ParseBytes(data)
-}
 
 // ParseBytes parses every YAML document in data. Input that is not a Compose file is
 // an error: returning an empty result would be reported as a clean scan.
@@ -74,20 +63,6 @@ func ParseBytes(data []byte) (*ParsedCompose, error) {
 	if !hasServices {
 		return nil, errors.New("no top-level 'services' mapping: not a Compose file")
 	}
-	return parsed, nil
-}
-
-// ParseFile reads and parses a Docker Compose file from the given path.
-func ParseFile(path string) (*ParsedCompose, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read compose file: %w", err)
-	}
-	parsed, err := ParseBytes(data)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	parsed.FilePath = path
 	return parsed, nil
 }
 

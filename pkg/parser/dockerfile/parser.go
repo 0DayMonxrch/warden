@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
@@ -24,20 +23,6 @@ func Parse(r io.Reader) (*ParsedDockerfile, error) {
 // ParseBytes parses Dockerfile content from raw bytes.
 func ParseBytes(data []byte) (*ParsedDockerfile, error) {
 	return Parse(bytes.NewReader(data))
-}
-
-// ParseFile reads and parses a Dockerfile from the specified filesystem path.
-func ParseFile(path string) (*ParsedDockerfile, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("failed to read dockerfile: %w", err)
-	}
-	parsed, err := ParseBytes(data)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	parsed.FilePath = path
-	return parsed, nil
 }
 
 // fromBuildKitResult maps the low-level BuildKit parse tree into Warden's ParsedDockerfile model.

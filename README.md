@@ -3,7 +3,7 @@
 A static security scanner for **Dockerfiles**, **Docker Compose** files and **Kubernetes manifests**, written in Go. It finds misconfigurations that lead to container escape, privilege escalation and leaked secrets, and can fail a CI pipeline when it does.
 
 - **Scalable rules:** Dockerfiles are checked against 26 rules and Kubernetes manifests against 13 from [trivy-checks](https://github.com/aquasecurity/trivy-checks), run with [Open Policy Agent](https://www.openpolicyagent.org/). One command updates them, with no code change or rebuild.
-- **Real parsers, not regex:** BuildKit's own parser for Dockerfiles and a YAML syntax tree for Compose, so findings point to exact lines.
+- **Real parsers, not regex:** BuildKit's own parser for Dockerfiles and a YAML syntax tree for Compose and Kubernetes, so findings point to exact lines.
 - **Hard to bypass:** YAML aliases, merge keys and multi-document files are resolved before scanning. Input Warden cannot read is an error, never a clean result.
 - **Links files together:** a folder scan follows workload -> ServiceAccount -> binding -> role across manifests and reports workloads that could take over the cluster.
 - **Offline by default:** a verified copy of the rules is built into the binary.
@@ -52,7 +52,7 @@ Summary: 5 findings [CRITICAL: 1, HIGH: 1, MEDIUM: 2, LOW: 1]
 ./warden rules update
 
 # Show how Warden parses a file
-./warden parse testdata/Dockerfile.sample
+./warden parse testdata/samples/Dockerfile.go-service
 ```
 
 Reports are also saved to `results/`. Change that with `--output-dir <dir>`, or pass `--output-dir ""` to save nothing.
@@ -65,7 +65,7 @@ Compose file -> YAML resolver   -> native Go rules RULE-001 to RULE-007 --+-> re
 K8s manifest -> YAML resolver   -> trivy-checks rules (OPA) + RULE-008 --/
 ```
 
-**Rule updates are safe.** `warden rules update` checks the download against its SHA-256 digest and compiles it before it replaces the current rules. If anything fails, the old rules stay in use. Imported rules cannot access the network or environment. Every Dockerfile report names its ruleset, and `warden rules update --ref sha256:...` pins one version.
+**Rule updates are safe.** `warden rules update` checks the download against its SHA-256 digest and compiles it before it replaces the current rules. If anything fails, the old rules stay in use. Imported rules cannot access the network or environment. Every Dockerfile and Kubernetes report names its ruleset, and `warden rules update --ref sha256:...` pins one version.
 
 **Attack path across files.** The four files in [`testdata/samples/k8s.rbac-path`](testdata/samples/k8s.rbac-path) define one path. The Deployment passes when scanned alone; scanned as a folder, the report shows every step:
 
@@ -104,7 +104,7 @@ go test ./cmd/warden -run TestSamples -v
 go test ./pkg/trivy -run '^$' -fuzz FuzzEvaluate -fuzztime 30s
 ```
 
-Each file in [`testdata/samples`](testdata/samples) marks its expected findings in comments. The test checks rule IDs and line numbers.
+Files in [`testdata/samples`](testdata/samples) mark their expected findings in comments. The test checks rule IDs and line numbers.
 
 ## Known limitations
 
