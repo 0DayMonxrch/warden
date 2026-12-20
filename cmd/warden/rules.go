@@ -86,5 +86,6 @@ func scanTarget(ctx context.Context, t *target, dir string) (*report.Report, err
 	}
 	rep := report.NewReport(t.ctx.FilePath, t.ctx.TargetType, findings)
 	rep.Ruleset = ruleset
+	rep.FilesSkipped = t.skipped
 	return rep, nil
 }

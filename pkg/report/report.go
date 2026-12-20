@@ -18,6 +18,12 @@ type Summary struct {
 	Low      int `json:"low"`
 }
 
+// SkippedFile is a file in a scanned folder that was not checked.
+type SkippedFile struct {
+	File   string `json:"file"`
+	Reason string `json:"reason"`
+}
+
 // Report represents the complete security analysis report.
 type Report struct {
 	TargetFile string          `json:"targetFile"`
@@ -26,6 +32,8 @@ type Report struct {
 	Ruleset    string          `json:"ruleset,omitempty"` // imported rules used, if any
 	Summary    Summary         `json:"summary"`
 	Findings   []rules.Finding `json:"findings"`
+
+	FilesSkipped []SkippedFile `json:"filesSkipped,omitempty"`
 }
 
 // NewReport constructs a Report from findings and computes summary totals.
@@ -84,6 +92,14 @@ func (r *Report) ToHumanReadable() string {
 	sb.WriteString(fmt.Sprintf("Summary: %d findings [CRITICAL: %d, HIGH: %d, MEDIUM: %d, LOW: %d]\n",
 		r.Summary.Total, r.Summary.Critical, r.Summary.High, r.Summary.Medium, r.Summary.Low))
 	sb.WriteString("================================================================================\n\n")
+
+	if len(r.FilesSkipped) > 0 {
+		fmt.Fprintf(&sb, "Files not checked: %d\n", len(r.FilesSkipped))
+		for _, s := range r.FilesSkipped {
+			fmt.Fprintf(&sb, "  - %s: %s\n", escapeField(s.File), s.Reason)
+		}
+		sb.WriteString("\n")
+	}
 
 	if len(r.Findings) == 0 {
 		sb.WriteString("✔ No misconfigurations detected. Target configuration meets all security rules.\n")

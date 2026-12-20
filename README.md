@@ -38,6 +38,9 @@ Summary: 5 findings [CRITICAL: 1, HIGH: 1, MEDIUM: 2, LOW: 1]
 # Scan a Compose file
 ./warden scan testdata/samples/compose.web-stack.yml
 
+# Scan a folder of Kubernetes manifests, including subfolders
+./warden scan testdata/samples
+
 # Print JSON
 ./warden scan --format json testdata/samples/compose.web-stack.yml
 
@@ -94,7 +97,8 @@ Each file in [`testdata/samples`](testdata/samples) marks its expected findings 
 
 - Variables such as `${VAR}` or `USER $APP_USER` are not resolved by the native rules. An unresolved `privileged` value is reported as privileged.
 - Compose `extends`, `include` and override files are not followed.
-- Each scan covers one file. Helm, Kustomize and links between manifests are not supported.
+- Folder scans cover Kubernetes manifests only. JSON files and symbolic links are skipped, and the report lists every skipped file. A file with broken YAML, such as a Helm template, fails the scan.
+- Helm, Kustomize and links between manifests are not supported.
 
 ## Roadmap
 
