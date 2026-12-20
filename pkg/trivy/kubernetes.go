@@ -20,6 +20,7 @@ var kubernetesRules = map[string]bool{
 	"KSV-0012": true, // may run as root
 	"KSV-0014": true, // writable root filesystem
 	"KSV-0017": true, // privileged
+	"KSV-0022": true, // any added capability, such as ALL
 	"KSV-0023": true, // hostPath volume
 	"KSV-0041": true, // ClusterRole can manage secrets
 	"KSV-0044": true, // wildcard role

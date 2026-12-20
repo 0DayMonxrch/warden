@@ -13,7 +13,7 @@ spec:
       hostPID: true
       hostIPC: yes
       containers:
-        - name: agent # want: KSV-0001 KSV-0005 KSV-0012 KSV-0014 KSV-0017
+        - name: agent # want: KSV-0001 KSV-0005 KSV-0012 KSV-0014 KSV-0017 KSV-0022
           image: example.com/agent:1.4.2
           securityContext:
             privileged: yes
