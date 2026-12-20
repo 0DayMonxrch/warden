@@ -1,4 +1,5 @@
-package compose
+// Package yamltree expands YAML syntax trees for the parsers that need line numbers.
+package yamltree
 
 import (
 	"fmt"
@@ -13,14 +14,19 @@ const (
 	maxNodes = 200_000
 )
 
-// resolver expands aliases and "<<" merge keys so later code sees the same values
-// Docker Compose would. Expanded nodes keep their original line, so a finding points
+// Resolver expands aliases and "<<" merge keys so later code sees the same values
+// Docker Compose or kubectl would. Expanded nodes keep their original line, so a finding points
 // at the line that sets the value rather than at the alias.
-type resolver struct {
+type Resolver struct {
 	nodes int // shared across documents: the budget is per file
 }
 
-func (r *resolver) resolve(n *yaml.Node, depth int) (*yaml.Node, error) {
+// Resolve returns an expanded copy of n. Scalar nodes may be shared within the result.
+func (r *Resolver) Resolve(n *yaml.Node) (*yaml.Node, error) {
+	return r.resolve(n, 0)
+}
+
+func (r *Resolver) resolve(n *yaml.Node, depth int) (*yaml.Node, error) {
 	// The depth limit also terminates self-referencing aliases.
 	if depth > maxDepth {
 		return nil, fmt.Errorf("line %d: nesting exceeds %d levels", n.Line, maxDepth)
@@ -50,7 +56,7 @@ func (r *resolver) resolve(n *yaml.Node, depth int) (*yaml.Node, error) {
 	}
 }
 
-func (r *resolver) resolveMapping(n *yaml.Node, depth int) (*yaml.Node, error) {
+func (r *Resolver) resolveMapping(n *yaml.Node, depth int) (*yaml.Node, error) {
 	out := *n
 	out.Content = make([]*yaml.Node, 0, len(n.Content))
 	seen := make(map[string]bool, len(n.Content)/2)
@@ -73,7 +79,7 @@ func (r *resolver) resolveMapping(n *yaml.Node, depth int) (*yaml.Node, error) {
 			merges = append(merges, val)
 			continue
 		}
-		// Compose rejects duplicates. Picking one would let the other hide from the scan.
+		// Picking one would let the other hide from the scan.
 		if seen[key.Value] {
 			return nil, fmt.Errorf("line %d: duplicate key %q", key.Line, key.Value)
 		}
