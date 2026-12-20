@@ -165,6 +165,9 @@ func effectiveUser(stages []dockerfile.Stage) *dockerfile.Instruction {
 				return &insts[i]
 			}
 		}
+		if resetsUser(stages[cur]) {
+			return nil
+		}
 
 		// Only earlier stages can be a base, so the walk always terminates.
 		base := cur - 1
@@ -176,6 +179,28 @@ func effectiveUser(stages []dockerfile.Stage) *dockerfile.Instruction {
 		cur = base
 	}
 	return nil
+}
+
+// resetsUser reports whether the stage starts with "FROM --reset=user" or "--reset=all",
+// which drops the user of its base. The flag can be repeated and takes a comma-separated list.
+func resetsUser(stage dockerfile.Stage) bool {
+	for _, inst := range stage.Instructions {
+		if inst.Name != "FROM" {
+			continue
+		}
+		for _, flag := range inst.Flags {
+			fields, ok := strings.CutPrefix(flag, "--reset=")
+			if !ok {
+				continue
+			}
+			for field := range strings.SplitSeq(fields, ",") {
+				if field == "user" || field == "all" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func isRootUser(user string) bool {

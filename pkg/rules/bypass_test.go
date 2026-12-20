@@ -124,6 +124,14 @@ func TestDockerfileUser(t *testing.T) {
 		{"inherited then reset to root", "FROM alpine AS base\nUSER 1000\nFROM base\nUSER 0\n", 1},
 		{"unrelated stage does not count", "FROM alpine AS base\nUSER 1000\nFROM alpine\n", 1},
 		{"stage named after its own image", "FROM alpine AS alpine\n", 1},
+		{"inherited user dropped by reset", "FROM alpine AS base\nUSER 1000\nFROM --reset=user base\n", 1},
+		{"reset all", "FROM alpine AS base\nUSER 1000\nFROM --reset=all base\n", 1},
+		{"reset in a list", "FROM alpine AS base\nUSER 1000\nFROM --reset=env,user base\n", 1},
+		{"reset in a repeated flag", "FROM alpine AS base\nUSER 1000\nFROM --reset=env --reset=user base\n", 1},
+		{"reset with quotes", "FROM alpine AS base\nUSER 1000\nFROM --reset=\"user\" base\n", 1},
+		{"reset in a middle stage", "FROM alpine AS base\nUSER 1000\nFROM --reset=user base AS mid\nFROM mid\n", 1},
+		{"reset keeps the user", "FROM alpine AS base\nUSER 1000\nFROM --reset=env,label base\n", 0},
+		{"user set after reset", "FROM alpine AS base\nUSER 1000\nFROM --reset=all base\nUSER 1000\n", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
