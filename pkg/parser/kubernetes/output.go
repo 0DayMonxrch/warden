@@ -24,7 +24,7 @@ func ToHumanReadable(objs []Object) string {
 		if o.Namespace != "" {
 			fmt.Fprintf(&sb, " in namespace %q", o.Namespace)
 		}
-		fmt.Fprintf(&sb, " (Line %d)\n", o.Line)
+		fmt.Fprintf(&sb, " (%q, Line %d)\n", o.File, o.Line)
 	}
 	return sb.String()
 }

@@ -13,7 +13,7 @@ type Provider interface {
 
 // Scan executes all registered rules applicable to the target in sc, then each provider.
 // Any failure fails the scan, since partial findings could pass the CI gate.
-// Returns a slice of findings sorted by severity (descending) and source line (ascending).
+// Returns a slice of findings sorted by severity (descending) then file, line and rule ID (ascending).
 func Scan(ctx context.Context, sc *ScanContext, providers ...Provider) ([]Finding, error) {
 	if sc == nil {
 		return nil, fmt.Errorf("scan context is nil")
@@ -49,12 +49,15 @@ func Scan(ctx context.Context, sc *ScanContext, providers ...Provider) ([]Findin
 		allFindings = append(allFindings, findings...)
 	}
 
-	// Sort findings by severity level descending, then line and rule ID ascending
+	// Sort findings by severity level descending, then file, line and rule ID ascending
 	sort.SliceStable(allFindings, func(i, j int) bool {
 		lvlI := allFindings[i].Severity.Level()
 		lvlJ := allFindings[j].Severity.Level()
 		if lvlI != lvlJ {
 			return lvlI > lvlJ
+		}
+		if allFindings[i].TargetFile != allFindings[j].TargetFile {
+			return allFindings[i].TargetFile < allFindings[j].TargetFile
 		}
 		if allFindings[i].Line != allFindings[j].Line {
 			return allFindings[i].Line < allFindings[j].Line

@@ -43,7 +43,7 @@ func TestSamples(t *testing.T) {
 				}
 			}
 
-			target, err := loadTarget([]string{file}, "auto")
+			target, err := loadTarget(t.Context(), []string{file}, "auto")
 			if err != nil {
 				t.Fatal(err)
 			}

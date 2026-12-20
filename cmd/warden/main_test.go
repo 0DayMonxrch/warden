@@ -68,7 +68,7 @@ func TestParseReportsWriteFailure(t *testing.T) {
 func TestScanWithoutConfigDir(t *testing.T) {
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_CONFIG_HOME", "")
-	target, err := loadTarget([]string{filepath.Join("..", "..", "testdata", "samples", "Dockerfile.go-service")}, "auto")
+	target, err := loadTarget(t.Context(), []string{filepath.Join("..", "..", "testdata", "samples", "Dockerfile.go-service")}, "auto")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestParseOmitsSecretValues(t *testing.T) {
 	if err := os.WriteFile(src, []byte("apiVersion: v1\nkind: Secret\nmetadata: {name: db}\nstringData: {password: hunter2}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	target, err := loadTarget([]string{src}, "auto")
+	target, err := loadTarget(t.Context(), []string{src}, "auto")
 	if err != nil {
 		t.Fatal(err)
 	}

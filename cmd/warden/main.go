@@ -52,7 +52,7 @@ func newRootCmd() *cobra.Command {
 func newParseCmd() *cobra.Command {
 	var opts parseOptions
 	cmd := &cobra.Command{
-		Use:   "parse [file]",
+		Use:   "parse [file or folder]",
 		Short: "Parse a Dockerfile, Docker Compose file or Kubernetes manifest",
 		Long: `Parse transforms input Dockerfiles or Compose files into a structured
 Abstract Syntax Tree (AST), outputting either human-readable formatted text or JSON.
@@ -74,10 +74,11 @@ For Kubernetes manifests it lists the objects without their content. The result 
 func newScanCmd() *cobra.Command {
 	var opts scanOptions
 	cmd := &cobra.Command{
-		Use:   "scan [file]",
-		Short: "Scan a Dockerfile, Docker Compose file or Kubernetes manifest for security misconfigurations",
+		Use:   "scan [file or folder]",
+		Short: "Scan a Dockerfile, a Docker Compose file or Kubernetes manifests for security misconfigurations",
 		Long: `Scan performs full static analysis against the target configuration using
-Warden's own rules and, for Dockerfiles and Kubernetes manifests, imported trivy-checks rules, persists results in results/, and gates CI pipelines.`,
+Warden's own rules and, for Dockerfiles and Kubernetes manifests, imported trivy-checks rules, persists results in results/, and gates CI pipelines.
+A folder is scanned for Kubernetes manifests, including its subfolders.`,
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -188,12 +189,18 @@ func parseFormat(s string) (string, error) {
 
 // target is a parsed input file, ready to print or scan.
 type target struct {
-	ctx  *rules.ScanContext
-	json string
-	text string
+	ctx     *rules.ScanContext
+	json    string
+	text    string
+	skipped []report.SkippedFile // folder scans only
 }
 
-func loadTarget(args []string, requestedType string) (*target, error) {
+func loadTarget(ctx context.Context, args []string, requestedType string) (*target, error) {
+	if len(args) > 0 && args[0] != "-" {
+		if info, err := os.Stat(args[0]); err == nil && info.IsDir() {
+			return loadFolderTarget(ctx, args[0], requestedType)
+		}
+	}
 	filePath, data, err := readInput(args)
 	if err != nil {
 		return nil, err
@@ -234,16 +241,41 @@ func loadTarget(args []string, requestedType string) (*target, error) {
 		if err != nil {
 			return nil, fmt.Errorf("cannot read manifest: %w", err)
 		}
-		t.ctx.Kubernetes = objs
-		t.text = kubernetes.ToHumanReadable(objs)
-		t.json, err = kubernetes.ToJSON(objs)
-		if err != nil {
-			return nil, err
-		}
+		return kubernetesTarget(filePath, objs)
 	default:
 		return nil, fmt.Errorf("no parser for target type %q", targetType)
 	}
 	return t, nil
+}
+
+func loadFolderTarget(ctx context.Context, dir, requestedType string) (*target, error) {
+	switch strings.ToLower(strings.TrimSpace(requestedType)) {
+	case "auto", "", "kubernetes", "k8s":
+	default:
+		return nil, fmt.Errorf("%s is a folder: only Kubernetes manifests can be scanned as a folder", dir)
+	}
+	objs, skipped, err := loadFolder(ctx, dir)
+	if err != nil {
+		return nil, err
+	}
+	t, err := kubernetesTarget(dir, objs)
+	if err != nil {
+		return nil, err
+	}
+	t.skipped = skipped
+	return t, nil
+}
+
+func kubernetesTarget(path string, objs []kubernetes.Object) (*target, error) {
+	json, err := kubernetes.ToJSON(objs)
+	if err != nil {
+		return nil, err
+	}
+	return &target{
+		ctx:  &rules.ScanContext{FilePath: path, TargetType: rules.TargetKubernetes, Kubernetes: objs},
+		json: json,
+		text: kubernetes.ToHumanReadable(objs),
+	}, nil
 }
 
 func runParse(cmd *cobra.Command, args []string, opts parseOptions) error {
@@ -251,7 +283,7 @@ func runParse(cmd *cobra.Command, args []string, opts parseOptions) error {
 	if err != nil {
 		return err
 	}
-	t, err := loadTarget(args, opts.targetType)
+	t, err := loadTarget(cmd.Context(), args, opts.targetType)
 	if err != nil {
 		return err
 	}
@@ -279,7 +311,7 @@ func runScan(cmd *cobra.Command, args []string, opts scanOptions) error {
 	if threshold.Level() == 0 {
 		return fmt.Errorf("invalid severity threshold %q: choose 'CRITICAL', 'HIGH', 'MEDIUM', or 'LOW'", opts.threshold)
 	}
-	t, err := loadTarget(args, opts.targetType)
+	t, err := loadTarget(cmd.Context(), args, opts.targetType)
 	if err != nil {
 		return err
 	}
