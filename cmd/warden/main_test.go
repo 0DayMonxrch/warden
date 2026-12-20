@@ -27,15 +27,15 @@ func TestScanGate(t *testing.T) {
 		wantPass bool
 	}{
 		{"docker-compose.secure.yml", []string{"--ci", "-s", "LOW"}, true},
-		{"docker-compose.vulnerable.yml", []string{"--ci"}, false},
-		{"docker-compose.vulnerable.yml", nil, true},
+		{"samples/compose.web-stack.yml", []string{"--ci"}, false},
+		{"samples/compose.web-stack.yml", nil, true},
 		{"docker-compose.bypass.yml", []string{"--ci", "-s", "CRITICAL"}, false},
-		{"kubernetes-pod.yml", []string{"--ci"}, false},
+		{"samples/k8s.node-agent.yml", []string{"--ci"}, false},
 		{"samples/k8s.disguised.yml", []string{"--ci"}, false},
 		{"samples/k8s.secure-web.yml", []string{"--ci", "-s", "LOW"}, true},
 		{"samples/k8s.rbac-path", []string{"--ci"}, false},
 		{"samples/k8s.rbac-path/1-deployment.yml", []string{"--ci", "-s", "LOW"}, true}, // harmless alone
-		{"Dockerfile.vulnerable", []string{"--ci"}, false},
+		{"samples/Dockerfile.python-careless", []string{"--ci"}, false},
 	} {
 		args := append([]string{"scan", fixture(tt.file), "-o", t.TempDir()}, tt.args...)
 		if err := run(t, args...); (err == nil) != tt.wantPass {
@@ -60,7 +60,7 @@ func TestParseReportsWriteFailure(t *testing.T) {
 	if err := os.WriteFile(notDir, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(t, "parse", filepath.Join("..", "..", "testdata", "Dockerfile.sample"), "-o", notDir); err == nil {
+	if err := run(t, "parse", filepath.Join("..", "..", "testdata", "samples", "Dockerfile.go-service"), "-o", notDir); err == nil {
 		t.Error("write failure was swallowed")
 	}
 }

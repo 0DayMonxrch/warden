@@ -2,3 +2,4 @@ agy/
 *.exe
 /warden
 bin/
+results/
