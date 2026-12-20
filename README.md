@@ -45,7 +45,7 @@ Summary: 5 findings [CRITICAL: 1, HIGH: 1, MEDIUM: 2, LOW: 1]
 # Print JSON
 ./warden scan --format json testdata/samples/compose.web-stack.yml
 
-# CI gate: exit 1 on any finding at or above the threshold (default HIGH)
+# CI gate: exit 1 on any finding at or above the threshold (default HIGH), exit 2 if the scan fails
 ./warden scan --ci --severity-threshold MEDIUM testdata/docker-compose.secure.yml
 
 # Download the latest trivy-checks rules
