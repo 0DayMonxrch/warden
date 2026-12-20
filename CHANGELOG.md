@@ -6,6 +6,10 @@
 
 - Errors, such as an unreadable file or an unknown flag, now exit with code 2. Exit code 1 means only that the CI gate found something. Pipelines that check for exactly 1 on errors must be updated.
 
+### Fixed
+
+- RULE-002 now reports an image that runs as root because `FROM --reset=user` or `--reset=all` drops the user inherited from an earlier stage.
+
 ## v0.1.0 - 2026-12-20
 
 First tagged release.
