@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 )
 
@@ -16,8 +17,22 @@ const (
 	maxUnpackedSize = 64 << 20
 )
 
-// readBundle returns the Dockerfile rules and their libraries by path. Rules for other
-// targets are left out because they need Trivy functions this package does not provide.
+var ruleID = regexp.MustCompile(`(?m)^#\s+id:\s*"?([\w-]+)`)
+
+// wanted reports whether a file holds a rule Warden runs or a library for one. The other
+// rules need Trivy functions this package does not provide, or cluster data.
+func wanted(name string, src []byte) bool {
+	switch name = "/" + name; {
+	case strings.Contains(name, "/policies/docker/"), strings.Contains(name, "/policies/kubernetes/lib/"):
+		return true
+	case strings.Contains(name, "/policies/kubernetes/"):
+		id := ruleID.FindSubmatch(src)
+		return id != nil && kubernetesRules[string(id[1])]
+	}
+	return false
+}
+
+// readBundle returns the rules Warden runs and their libraries by path.
 // Nothing is written to disk, so entry names cannot escape a directory.
 func readBundle(data []byte) (map[string]string, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(data))
@@ -36,13 +51,15 @@ func readBundle(data []byte) (map[string]string, error) {
 			return nil, fmt.Errorf("unpack (limit %d bytes): %w", maxUnpackedSize, err)
 		}
 		if hdr.Typeflag != tar.TypeReg || !strings.HasSuffix(hdr.Name, ".rego") ||
-			strings.HasSuffix(hdr.Name, "_test.rego") || !strings.Contains("/"+hdr.Name, "/policies/docker/") {
+			strings.HasSuffix(hdr.Name, "_test.rego") {
 			continue
 		}
 		src, err := io.ReadAll(archive)
 		if err != nil {
 			return nil, fmt.Errorf("unpack %s: %w", hdr.Name, err)
 		}
-		modules[hdr.Name] = string(src)
+		if wanted(hdr.Name, src) {
+			modules[hdr.Name] = string(src)
+		}
 	}
 }

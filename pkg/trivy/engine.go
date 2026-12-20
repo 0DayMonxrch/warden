@@ -1,4 +1,4 @@
-// Package trivy runs the Dockerfile rules published by aquasecurity/trivy-checks.
+// Package trivy runs Dockerfile and Kubernetes rules published by aquasecurity/trivy-checks.
 //
 // The rules are written in Rego, so they are evaluated with Open Policy Agent. This
 // package supplies the input document and helper functions the rules expect from Trivy.
@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,8 +21,9 @@ import (
 )
 
 const (
-	rulePackage = "data.builtin.dockerfile."
-	evalTimeout = 30 * time.Second
+	dockerfilePackage = "data.builtin.dockerfile."
+	kubernetesPackage = "data.builtin.kubernetes."
+	evalTimeout       = 30 * time.Second
 )
 
 // superseded lists imported rules skipped in favour of a stricter native rule.
@@ -41,6 +44,7 @@ func (s Source) String() string {
 
 type compiledRule struct {
 	id         string
+	target     rules.TargetType
 	title      string
 	severity   rules.Severity
 	mitigation string
@@ -66,6 +70,7 @@ func newEngine(bundle []byte, source Source) (*Engine, error) {
 	parsed := make(map[string]*ast.Module, len(modules))
 	byPackage := make(map[string]compiledRule)
 	ids := make(map[string]bool)
+	perTarget := make(map[rules.TargetType]int)
 	for name, src := range modules {
 		module, err := ast.ParseModuleWithOpts(name, src, ast.ParserOptions{ProcessAnnotation: true})
 		if err != nil {
@@ -74,14 +79,24 @@ func newEngine(bundle []byte, source Source) (*Engine, error) {
 		if module == nil {
 			return nil, fmt.Errorf("rule %s is empty", name)
 		}
-		if pkg := module.Package.Path.String(); strings.HasPrefix(pkg, rulePackage) {
+		pkg := module.Package.Path.String()
+		target := rules.TargetDockerfile
+		if strings.HasPrefix(pkg, kubernetesPackage) {
+			target = rules.TargetKubernetes
+		}
+		if target == rules.TargetKubernetes || strings.HasPrefix(pkg, dockerfilePackage) {
 			rule, deprecated, err := readMetadata(module)
 			if err != nil {
 				return nil, fmt.Errorf("rule %s: %w", name, err)
 			}
-			if deprecated || superseded[rule.id] {
+			if target == rules.TargetKubernetes && !kubernetesRules[rule.id] {
 				continue
 			}
+			if target == rules.TargetDockerfile && (deprecated || superseded[rule.id]) {
+				continue
+			}
+			rule.target = target
+			perTarget[target]++
 			if ids[rule.id] {
 				return nil, fmt.Errorf("rule %s: duplicate ID %s", name, rule.id)
 			}
@@ -90,8 +105,14 @@ func newEngine(bundle []byte, source Source) (*Engine, error) {
 		}
 		parsed[name] = module
 	}
-	if len(byPackage) == 0 {
+	if perTarget[rules.TargetDockerfile] == 0 {
 		return nil, errors.New("bundle contains no Dockerfile rules")
+	}
+	// A rule that disappears upstream must not quietly stop running.
+	for _, id := range slices.Sorted(maps.Keys(kubernetesRules)) {
+		if !ids[id] {
+			return nil, fmt.Errorf("bundle lacks Kubernetes rule %s", id)
+		}
 	}
 
 	compiler := ast.NewCompiler().WithCapabilities(offlineCapabilities())
@@ -142,6 +163,9 @@ func readMetadata(module *ast.Module) (rule compiledRule, deprecated bool, err e
 			severity:   rules.Severity(strings.ToUpper(str("severity"))),
 			mitigation: str("recommended_action"),
 		}
+		if rule.mitigation == "" {
+			rule.mitigation = str("recommended_actions") // spelling used by some rules
+		}
 		deprecated, _ = a.Custom["deprecated"].(bool)
 		// An unknown severity compares below every threshold and would never fail the gate.
 		if rule.id == "" || rule.severity.Level() == 0 {
@@ -155,22 +179,45 @@ func readMetadata(module *ast.Module) (rule compiledRule, deprecated bool, err e
 // Evaluate implements rules.Provider. Trivy publishes no Compose rules, so other
 // targets produce no findings here and rely on the native rules.
 func (e *Engine) Evaluate(ctx context.Context, sc *rules.ScanContext) ([]rules.Finding, error) {
-	if sc.TargetType != rules.TargetDockerfile {
-		return nil, nil
-	}
-	if sc.Dockerfile == nil {
-		return nil, errors.New("no parsed Dockerfile in scan context")
-	}
-
 	ctx, cancel := context.WithTimeout(ctx, evalTimeout)
 	defer cancel()
-	input, err := ast.InterfaceToValue(dockerfileInput(sc.Dockerfile))
+
+	switch sc.TargetType {
+	case rules.TargetDockerfile:
+		if sc.Dockerfile == nil {
+			return nil, errors.New("no parsed Dockerfile in scan context")
+		}
+		return e.evaluate(ctx, sc.TargetType, dockerfileInput(sc.Dockerfile), sc.FilePath)
+	case rules.TargetKubernetes:
+		var findings []rules.Finding
+		for _, obj := range sc.Kubernetes {
+			input, err := kubernetesInput(obj)
+			if err != nil {
+				return nil, fmt.Errorf("build rule input: %w", err)
+			}
+			found, err := e.evaluate(ctx, sc.TargetType, input, obj.File)
+			if err != nil {
+				return nil, err
+			}
+			findings = append(findings, found...)
+		}
+		return findings, nil
+	}
+	return nil, nil
+}
+
+// evaluate runs the rules for target on one input document.
+func (e *Engine) evaluate(ctx context.Context, target rules.TargetType, doc map[string]any, file string) ([]rules.Finding, error) {
+	input, err := ast.InterfaceToValue(doc)
 	if err != nil {
 		return nil, fmt.Errorf("build rule input: %w", err)
 	}
 	var findings []rules.Finding
 	for _, rule := range e.rules {
-		found, err := rule.evaluate(ctx, input, sc.FilePath)
+		if rule.target != target {
+			continue
+		}
+		found, err := rule.evaluate(ctx, input, file)
 		if err != nil {
 			return nil, fmt.Errorf("evaluate rule %s: %w", rule.id, err)
 		}

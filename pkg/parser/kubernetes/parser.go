@@ -19,16 +19,16 @@ var ErrNotManifest = errors.New("not a Kubernetes manifest")
 
 // Object is one Kubernetes object.
 type Object struct {
-	APIVersion string
-	Kind       string
-	Namespace  string // as written; empty if not set
-	Name       string
-	File       string
-	Line       int
+	APIVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Namespace  string `json:"namespace,omitempty"` // as written; empty if not set
+	Name       string `json:"name"`
+	File       string `json:"file"`
+	Line       int    `json:"line"`
 
 	// Node is the object's content with aliases expanded and scalars converted as kubectl
 	// does. Decoding it gives the values the cluster would receive.
-	Node *yaml.Node
+	Node *yaml.Node `json:"-"`
 }
 
 // ParseBytes returns every object in data, including those inside lists.

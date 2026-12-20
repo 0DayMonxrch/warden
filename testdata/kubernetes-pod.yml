@@ -1,4 +1,4 @@
-# Not supported yet: Warden must reject this rather than report it clean.
+# The CI gate must fail on this file.
 apiVersion: v1
 kind: Pod
 metadata:

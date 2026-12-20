@@ -1,0 +1,27 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: ci-deployer}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, update]
+  - apiGroups: [""] # want: KSV-0041
+    resources: [secrets]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: do-everything, namespace: ci}
+rules:
+  - apiGroups: ["*"] # want: KSV-0044
+    resources: ["*"]
+    verbs: ["*"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: read-config, namespace: ci}
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [build-settings]
+    verbs: [get]

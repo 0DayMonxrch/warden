@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -30,6 +31,8 @@ func TestScanGate(t *testing.T) {
 		{"docker-compose.vulnerable.yml", nil, true},
 		{"docker-compose.bypass.yml", []string{"--ci", "-s", "CRITICAL"}, false},
 		{"kubernetes-pod.yml", []string{"--ci"}, false},
+		{"samples/k8s.disguised.yml", []string{"--ci"}, false},
+		{"samples/k8s.secure-web.yml", []string{"--ci", "-s", "LOW"}, true},
 		{"Dockerfile.vulnerable", []string{"--ci"}, false},
 	} {
 		args := append([]string{"scan", fixture(tt.file), "-o", t.TempDir()}, tt.args...)
@@ -75,5 +78,45 @@ func TestScanWithoutConfigDir(t *testing.T) {
 	}
 	if rep.Ruleset == "" {
 		t.Error("imported rules were not used")
+	}
+}
+
+func TestDetectTargetType(t *testing.T) {
+	const pod = "apiVersion: v1\nkind: Pod\nmetadata: {name: p}\n"
+	for _, tt := range []struct {
+		path, data, want string
+	}{
+		{"app.yml", pod, "Kubernetes"},
+		{"<stdin>", pod, "Kubernetes"},
+		{"app.yml", "services: {a: {image: x}}\n", "docker-compose.yml"},
+		{"<stdin>", "services: {a: {image: x}}\n", "docker-compose.yml"},
+		{"<stdin>", "FROM alpine\n", "Dockerfile"},
+		// kubectl would apply these, so a Compose scan must not hide the Pod.
+		{"docker-compose.yml", pod, "Kubernetes"},
+		{"app.yml", pod + "services: {a: {image: x}}\n", "Kubernetes"},
+		// A broken manifest must fail as a manifest.
+		{"app.yml", pod + "a: 1\na: 2\n", "Kubernetes"},
+	} {
+		got, err := detectTargetType(tt.path, []byte(tt.data), "auto")
+		if err != nil || string(got) != tt.want {
+			t.Errorf("%s %q: got %q, %v; want %q", tt.path, tt.data, got, err, tt.want)
+		}
+	}
+}
+
+// Secret values must not reach parsed-output.json or the terminal.
+func TestParseOmitsSecretValues(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "secret.yml")
+	if err := os.WriteFile(src, []byte("apiVersion: v1\nkind: Secret\nmetadata: {name: db}\nstringData: {password: hunter2}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target, err := loadTarget([]string{src}, "auto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{target.json, target.text} {
+		if !strings.Contains(out, "db") || strings.Contains(out, "hunter2") {
+			t.Errorf("unexpected output: %s", out)
+		}
 	}
 }
