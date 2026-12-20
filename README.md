@@ -2,7 +2,7 @@
 
 A static security scanner for **Dockerfiles**, **Docker Compose** files and **Kubernetes manifests**, written in Go. It finds misconfigurations that lead to container escape, privilege escalation and leaked secrets, and can fail a CI pipeline when it does.
 
-- **Scalable rules:** Dockerfiles are checked against 26 rules and Kubernetes manifests against 12 from [trivy-checks](https://github.com/aquasecurity/trivy-checks), run with [Open Policy Agent](https://www.openpolicyagent.org/). One command updates them, with no code change or rebuild.
+- **Scalable rules:** Dockerfiles are checked against 26 rules and Kubernetes manifests against 13 from [trivy-checks](https://github.com/aquasecurity/trivy-checks), run with [Open Policy Agent](https://www.openpolicyagent.org/). One command updates them, with no code change or rebuild.
 - **Real parsers, not regex:** BuildKit's own parser for Dockerfiles and a YAML syntax tree for Compose, so findings point to exact lines.
 - **Hard to bypass:** YAML aliases, merge keys and multi-document files are resolved before scanning. Input Warden cannot read is an error, never a clean result.
 - **Links files together:** a folder scan follows workload -> ServiceAccount -> binding -> role across manifests and reports workloads that could take over the cluster.
@@ -112,6 +112,7 @@ Each file in [`testdata/samples`](testdata/samples) marks its expected findings 
 - Compose `extends`, `include` and override files are not followed.
 - Folder scans cover Kubernetes manifests only. JSON files and symbolic links are skipped, and the report lists every skipped file. A file with broken YAML, such as a Helm template, fails the scan.
 - Helm and Kustomize are not supported.
+- Every capability added in a Kubernetes manifest is reported as MEDIUM, from `NET_BIND_SERVICE` to `ALL`. Only `SYS_ADMIN`, by that exact name, is HIGH and fails the default CI gate.
 - RULE-008 sees only the scanned files. Bindings to roles defined elsewhere are listed in the report but do not fail the CI gate. Bindings to groups such as `system:serviceaccounts` are not followed, and a missing namespace counts as `default`.
 
 ## Roadmap

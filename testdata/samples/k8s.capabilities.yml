@@ -1,0 +1,26 @@
+# Added capabilities are reported even when SYS_ADMIN is not named.
+apiVersion: v1
+kind: Pod
+metadata: {name: capabilities}
+spec:
+  automountServiceAccountToken: false
+  securityContext: {runAsNonRoot: true}
+  containers:
+    - name: every-capability # want: KSV-0022
+      image: example.com/app:1.0.0
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {add: [ALL]}
+    - name: with-prefix # want: KSV-0022
+      image: example.com/app:1.0.0
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL], add: [CAP_SYS_ADMIN]}
+    - name: nothing-added
+      image: example.com/app:1.0.0
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL], add: []}
