@@ -33,7 +33,8 @@ type Report struct {
 	Summary    Summary         `json:"summary"`
 	Findings   []rules.Finding `json:"findings"`
 
-	FilesSkipped []SkippedFile `json:"filesSkipped,omitempty"`
+	FilesSkipped []SkippedFile    `json:"filesSkipped,omitempty"`
+	Unresolved   []rules.Location `json:"unresolved,omitempty"` // references that could hide an attack path
 }
 
 // NewReport constructs a Report from findings and computes summary totals.
@@ -101,6 +102,14 @@ func (r *Report) ToHumanReadable() string {
 		sb.WriteString("\n")
 	}
 
+	if len(r.Unresolved) > 0 {
+		fmt.Fprintf(&sb, "Roles that could not be checked: %d\n", len(r.Unresolved))
+		for _, u := range r.Unresolved {
+			fmt.Fprintf(&sb, "  - %s\n", formatLocation(u))
+		}
+		sb.WriteString("\n")
+	}
+
 	if len(r.Findings) == 0 {
 		sb.WriteString("✔ No misconfigurations detected. Target configuration meets all security rules.\n")
 		return sb.String()
@@ -118,6 +127,13 @@ func (r *Report) ToHumanReadable() string {
 		sb.WriteString(fmt.Sprintf("[%d] [%-8s] %s: %s\n", i+1, f.Severity, f.RuleID, f.RuleName))
 		sb.WriteString(fmt.Sprintf("    Location     : %s (%s)\n", escapeField(f.TargetFile), lineInfo))
 		sb.WriteString(fmt.Sprintf("    Finding      : %s\n", escapeField(f.Message)))
+		for i, loc := range f.Related {
+			label := "Path         :"
+			if i > 0 {
+				label = "              "
+			}
+			fmt.Fprintf(&sb, "    %s -> %s\n", label, formatLocation(loc))
+		}
 		if f.AttackVector != "" {
 			sb.WriteString(fmt.Sprintf("    Attack Vector: %s\n", escapeField(f.AttackVector)))
 		}
@@ -126,6 +142,10 @@ func (r *Report) ToHumanReadable() string {
 	}
 
 	return sb.String()
+}
+
+func formatLocation(l rules.Location) string {
+	return fmt.Sprintf("%s (%s:%d)", escapeField(l.Message), escapeField(l.File), l.Line)
 }
 
 // Save stores the JSON and human-readable text reports in outputDir.

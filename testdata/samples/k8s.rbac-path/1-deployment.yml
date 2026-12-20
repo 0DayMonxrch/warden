@@ -1,0 +1,41 @@
+# Harmless alone. Together with the other three files, whoever compromises the dashboard
+# can read every secret in the cluster.
+apiVersion: apps/v1 # want: RULE-008
+kind: Deployment
+metadata: {name: dashboard, namespace: tools}
+spec:
+  selector: {matchLabels: {app: dashboard}}
+  template:
+    metadata: {labels: {app: dashboard}}
+    spec:
+      serviceAccountName: dashboard
+      securityContext: {runAsNonRoot: true}
+      containers:
+        - name: dashboard
+          image: example.com/dashboard:1.4.0
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+# Same account, but the token is not mounted, so there is nothing to steal.
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: cleanup, namespace: tools}
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: dashboard
+          automountServiceAccountToken: false
+          securityContext: {runAsNonRoot: true}
+          containers:
+            - name: cleanup
+              image: example.com/cleanup:1.4.0
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}

@@ -14,36 +14,27 @@ var wantComment = regexp.MustCompile(`^(.*)# want(-file)?: (.*)$`)
 
 // TestSamples checks rule IDs and line numbers against "# want: <rule ID>" comments in
 // testdata/samples. A comment on a line of its own applies to the next line, because
-// Dockerfiles have no trailing comments.
+// Dockerfiles have no trailing comments. A folder is one sample.
 func TestSamples(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("..", "..", "testdata", "samples", "*"))
-	if err != nil || len(files) == 0 {
+	samples, err := filepath.Glob(filepath.Join("..", "..", "testdata", "samples", "*"))
+	if err != nil || len(samples) == 0 {
 		t.Fatalf("no samples found: %v", err)
 	}
-	for _, file := range files {
-		t.Run(filepath.Base(file), func(t *testing.T) {
-			src, err := os.ReadFile(file)
+	for _, sample := range samples {
+		t.Run(filepath.Base(sample), func(t *testing.T) {
+			files, err := filepath.Glob(filepath.Join(sample, "*"))
 			if err != nil {
 				t.Fatal(err)
 			}
+			if len(files) == 0 {
+				files = []string{sample}
+			}
 			var want []string
-			for i, line := range strings.Split(string(src), "\n") {
-				m := wantComment.FindStringSubmatch(line)
-				if m == nil {
-					continue
-				}
-				n := i + 1
-				if m[2] != "" {
-					n = 0 // the finding concerns the whole file
-				} else if strings.TrimSpace(m[1]) == "" {
-					n++
-				}
-				for _, id := range strings.Fields(m[3]) {
-					want = append(want, fmt.Sprintf("%s@%d", id, n))
-				}
+			for _, file := range files {
+				want = append(want, wantedFindings(t, file)...)
 			}
 
-			target, err := loadTarget(t.Context(), []string{file}, "auto")
+			target, err := loadTarget(t.Context(), []string{sample}, "auto")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -53,7 +44,7 @@ func TestSamples(t *testing.T) {
 			}
 			got := make([]string, 0, len(rep.Findings))
 			for _, f := range rep.Findings {
-				got = append(got, fmt.Sprintf("%s@%d", f.RuleID, f.Line))
+				got = append(got, fmt.Sprintf("%s@%s:%d", f.RuleID, filepath.Base(f.TargetFile), f.Line))
 			}
 
 			slices.Sort(want)
@@ -63,4 +54,29 @@ func TestSamples(t *testing.T) {
 			}
 		})
 	}
+}
+
+func wantedFindings(t *testing.T, file string) []string {
+	t.Helper()
+	src, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for i, line := range strings.Split(string(src), "\n") {
+		m := wantComment.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		n := i + 1
+		if m[2] != "" {
+			n = 0 // the finding concerns the whole file
+		} else if strings.TrimSpace(m[1]) == "" {
+			n++
+		}
+		for _, id := range strings.Fields(m[3]) {
+			want = append(want, fmt.Sprintf("%s@%s:%d", id, filepath.Base(file), n))
+		}
+	}
+	return want
 }

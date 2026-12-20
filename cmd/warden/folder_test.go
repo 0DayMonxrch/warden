@@ -34,7 +34,7 @@ func TestFolderScan(t *testing.T) {
 	outside := writeFolder(t, map[string]string{"pod.yml": privilegedPod})
 	dir := writeFolder(t, map[string]string{
 		"z.yml":            privilegedPod,
-		"a/pod.YAML":       privilegedPod,
+		"a/pod.YAML":       "# later line than in z.yml, but still reported first\n" + privilegedPod,
 		"config.yml":       configMap,
 		"helm-values.yml":  "replicas: 2\n",
 		"docker.yaml":      "services: {a: {image: x}}\n",

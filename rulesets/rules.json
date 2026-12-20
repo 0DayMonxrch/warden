@@ -55,6 +55,14 @@
       "target": ["docker-compose.yml"],
       "description": "Privileged mode grants all capabilities and host device access, and disables seccomp and AppArmor confinement.",
       "mitigation": "Remove 'privileged: true'. Grant only the specific capabilities or devices the service needs."
+    },
+    {
+      "id": "RULE-008",
+      "name": "Workload Can Take Over the Cluster Through RBAC",
+      "severity": "CRITICAL",
+      "target": ["Kubernetes"],
+      "description": "The workload's ServiceAccount is bound to a role that can read secrets, create pods or change permissions.",
+      "mitigation": "Give the workload its own ServiceAccount with a minimal role. Set 'automountServiceAccountToken: false' if it does not call the Kubernetes API."
     }
   ]
 }
