@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/0DayMonxrch/warden/pkg/parser/yamltree"
 )
 
 // Parse reads Docker Compose content from an io.Reader, parses the YAML AST,
@@ -28,7 +30,7 @@ func Parse(r io.Reader) (*ParsedCompose, error) {
 func ParseBytes(data []byte) (*ParsedCompose, error) {
 	parsed := &ParsedCompose{}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
-	res := &resolver{}
+	res := &yamltree.Resolver{}
 	hasServices := false
 
 	for {
@@ -44,7 +46,7 @@ func ParseBytes(data []byte) (*ParsedCompose, error) {
 			continue
 		}
 
-		root, err := res.resolve(doc.Content[0], 0)
+		root, err := res.Resolve(doc.Content[0])
 		if err != nil {
 			return nil, fmt.Errorf("failed to resolve YAML: %w", err)
 		}
