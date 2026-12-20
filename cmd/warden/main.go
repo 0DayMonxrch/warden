@@ -78,7 +78,10 @@ func newScanCmd() *cobra.Command {
 		Short: "Scan a Dockerfile, a Docker Compose file or Kubernetes manifests for security misconfigurations",
 		Long: `Scan performs full static analysis against the target configuration using
 Warden's own rules and, for Dockerfiles and Kubernetes manifests, imported trivy-checks rules, persists results in results/, and gates CI pipelines.
-A folder is scanned for Kubernetes manifests, including its subfolders.`,
+A folder is scanned for Kubernetes manifests, including its subfolders.
+
+Exit codes: 0 if the scan finished and the gate passed, 1 if --ci found findings at or
+above the threshold, 2 if the scan could not run or finish.`,
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -344,9 +347,29 @@ func runScan(cmd *cobra.Command, args []string, opts scanOptions) error {
 	if opts.ci && slices.ContainsFunc(rep.Findings, func(f rules.Finding) bool {
 		return f.Severity.MeetsThreshold(threshold)
 	}) {
-		return fmt.Errorf("CI gate failed: findings at or above %s severity detected", threshold)
+		return fmt.Errorf("%w: findings at or above %s severity detected", errGateFailed, threshold)
 	}
 	return nil
+}
+
+// Exit codes are part of the CLI contract: pipelines use them to tell a finding from a broken scan.
+const (
+	exitFindings = 1
+	exitError    = 2
+)
+
+var errGateFailed = errors.New("CI gate failed")
+
+// exitCode treats every error it does not know as a failed scan, so a new error path cannot pass as a finding.
+func exitCode(err error) int {
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, errGateFailed):
+		return exitFindings
+	default:
+		return exitError
+	}
 }
 
 func main() {
@@ -354,6 +377,6 @@ func main() {
 	defer stop()
 	if err := newRootCmd().ExecuteContext(ctx); err != nil {
 		stop()
-		os.Exit(1)
+		os.Exit(exitCode(err))
 	}
 }

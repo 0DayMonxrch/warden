@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -18,7 +19,6 @@ func run(t *testing.T, args ...string) error {
 	return cmd.Execute()
 }
 
-// A nil error is exit 0: the CI gate passed.
 func TestScanGate(t *testing.T) {
 	fixture := func(name string) string { return filepath.Join("..", "..", "testdata", name) }
 	for _, tt := range []struct {
@@ -38,8 +38,38 @@ func TestScanGate(t *testing.T) {
 		{"samples/Dockerfile.python-careless", []string{"--ci"}, false},
 	} {
 		args := append([]string{"scan", fixture(tt.file), "-o", t.TempDir()}, tt.args...)
-		if err := run(t, args...); (err == nil) != tt.wantPass {
-			t.Errorf("%v: pass = %t, want %t (err: %v)", args, err == nil, tt.wantPass, err)
+		want := exitFindings
+		if tt.wantPass {
+			want = 0
+		}
+		if err := run(t, args...); exitCode(err) != want {
+			t.Errorf("%v: exit %d, want %d (err: %v)", args, exitCode(err), want, err)
+		}
+	}
+}
+
+// A scan that could not finish must not look like a clean scan or like a finding.
+func TestErrorExitCode(t *testing.T) {
+	vulnerable := filepath.Join("..", "..", "testdata", "samples", "k8s.node-agent.yml")
+	dir := t.TempDir()
+	broken := filepath.Join(dir, "broken.yml")
+	if err := os.WriteFile(broken, []byte("apiVersion: v1\nkind: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, args := range map[string][]string{
+		"missing file":        {"scan", "--ci", filepath.Join(dir, "missing.yml")},
+		"broken file":         {"scan", "--ci", broken},
+		"folder with broken":  {"scan", "--ci", dir},
+		"invalid threshold":   {"scan", "--ci", "-s", "SEVERE", vulnerable},
+		"unknown flag":        {"scan", "--cii", vulnerable},
+		"unknown command":     {"scna", vulnerable},
+		"report not writable": {"scan", "--ci", "-o", broken, vulnerable}, // findings exist, but the report was lost
+	} {
+		if !slices.Contains(args, "-o") && args[0] == "scan" {
+			args = append(args, "-o", t.TempDir())
+		}
+		if err := run(t, args...); exitCode(err) != exitError {
+			t.Errorf("%s: exit %d, want %d (err: %v)", name, exitCode(err), exitError, err)
 		}
 	}
 }
