@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/0DayMonxrch/warden/pkg/parser/dockerfile"
+	"github.com/0DayMonxrch/warden/pkg/parser/kubernetes"
 	"github.com/0DayMonxrch/warden/pkg/rules"
 )
 
@@ -40,7 +41,17 @@ func rule(id, severity, body string) string {
 	return fmt.Sprintf(ruleTemplate, id, severity, strings.ReplaceAll(id, "-", ""), body)
 }
 
+// makeBundle adds stubs for the Kubernetes rules every bundle must have.
 func makeBundle(t *testing.T, modules ...string) []byte {
+	t.Helper()
+	for id := range kubernetesRules {
+		stub := strings.Replace(rule(id, "LOW", "false"), "builtin.dockerfile", "builtin.kubernetes", 1)
+		modules = append(modules, stub)
+	}
+	return packBundle(t, modules...)
+}
+
+func packBundle(t *testing.T, modules ...string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -114,12 +125,13 @@ func TestEmbeddedRules(t *testing.T) {
 
 func TestBundleRejected(t *testing.T) {
 	for name, b := range map[string][]byte{
-		"not an archive":    []byte("x"),
-		"no rules":          makeBundle(t),
-		"syntax error":      makeBundle(t, "package builtin.dockerfile.X\n!"),
-		"unknown severity":  makeBundle(t, rule("T-1", "SEVERE", "true")),
-		"missing metadata":  makeBundle(t, "package builtin.dockerfile.X\nimport rego.v1\ndeny contains 1 if true\n"),
-		"duplicate rule ID": makeBundle(t, rule("T-1", "LOW", "true"), strings.Replace(rule("T-1", "LOW", "true"), "dockerfile.T1", "dockerfile.T2", 1)),
+		"not an archive":      []byte("x"),
+		"no rules":            makeBundle(t),
+		"no Kubernetes rules": packBundle(t, rule("T-1", "LOW", "true")),
+		"syntax error":        makeBundle(t, "package builtin.dockerfile.X\n!"),
+		"unknown severity":    makeBundle(t, rule("T-1", "SEVERE", "true")),
+		"missing metadata":    makeBundle(t, "package builtin.dockerfile.X\nimport rego.v1\ndeny contains 1 if true\n"),
+		"duplicate rule ID":   makeBundle(t, rule("T-1", "LOW", "true"), strings.Replace(rule("T-1", "LOW", "true"), "dockerfile.T1", "dockerfile.T2", 1)),
 		// A rule must not be able to reach the network or read the environment.
 		"http.send":   makeBundle(t, rule("T-1", "LOW", `http.send({"method": "get", "url": "http://127.0.0.1"})`)),
 		"dns lookup":  makeBundle(t, rule("T-1", "LOW", `net.lookup_ip_addr("localhost")`)),
@@ -250,6 +262,60 @@ func FuzzEvaluate(f *testing.F) {
 			return
 		}
 		if _, err := e.Evaluate(context.Background(), &rules.ScanContext{TargetType: rules.TargetDockerfile, Dockerfile: parsed}); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// KSV-0041 spells its mitigation key differently from the other rules.
+func TestKubernetesFindingsComplete(t *testing.T) {
+	e, err := LoadEmbedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	objs, err := kubernetes.ParseBytes([]byte(`apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: r}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs:
+      - get
+`), "role.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.Evaluate(t.Context(), &rules.ScanContext{TargetType: rules.TargetKubernetes, Kubernetes: objs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("got %+v, want one finding", got)
+	}
+	f := got[0]
+	if f.RuleID != "KSV-0041" || f.TargetFile != "role.yml" || f.Line != 5 || f.EndLine != 8 || f.Mitigation == "" || f.Message == "" {
+		t.Errorf("finding = %+v", f)
+	}
+}
+
+func FuzzEvaluateKubernetes(f *testing.F) {
+	e, err := LoadEmbedded()
+	if err != nil {
+		f.Fatal(err)
+	}
+	for _, name := range []string{"k8s.node-agent.yml", "k8s.rbac.yml", "k8s.disguised.yml"} {
+		src, err := os.ReadFile(filepath.Join("..", "..", "testdata", "samples", name))
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(src)
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		objs, err := kubernetes.ParseBytes(data, "f")
+		if err != nil {
+			return
+		}
+		if _, err := e.Evaluate(context.Background(), &rules.ScanContext{TargetType: rules.TargetKubernetes, Kubernetes: objs}); err != nil {
 			t.Error(err)
 		}
 	})

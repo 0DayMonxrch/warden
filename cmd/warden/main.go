@@ -14,6 +14,7 @@ import (
 
 	"github.com/0DayMonxrch/warden/pkg/parser/compose"
 	"github.com/0DayMonxrch/warden/pkg/parser/dockerfile"
+	"github.com/0DayMonxrch/warden/pkg/parser/kubernetes"
 	"github.com/0DayMonxrch/warden/pkg/report"
 	"github.com/0DayMonxrch/warden/pkg/rules"
 	"github.com/spf13/cobra"
@@ -38,7 +39,7 @@ type scanOptions struct {
 func newRootCmd() *cobra.Command {
 	rootCmd := &cobra.Command{
 		Use:   "warden",
-		Short: "Warden is a static security scanner for Dockerfiles and Docker Compose files",
+		Short: "Warden is a static security scanner for Dockerfiles, Docker Compose files and Kubernetes manifests",
 		Long:  `Warden performs static security analysis on container definitions to detect container-escape and privilege-escalation risks before deployment.`,
 	}
 
@@ -52,10 +53,10 @@ func newParseCmd() *cobra.Command {
 	var opts parseOptions
 	cmd := &cobra.Command{
 		Use:   "parse [file]",
-		Short: "Parse a Dockerfile or Docker Compose file into an AST",
+		Short: "Parse a Dockerfile, Docker Compose file or Kubernetes manifest",
 		Long: `Parse transforms input Dockerfiles or Compose files into a structured
-Abstract Syntax Tree (AST), outputting either human-readable formatted text or JSON,
-and storing the AST under results/parsed-output.json.`,
+Abstract Syntax Tree (AST), outputting either human-readable formatted text or JSON.
+For Kubernetes manifests it lists the objects without their content. The result is stored under results/parsed-output.json.`,
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -63,7 +64,7 @@ and storing the AST under results/parsed-output.json.`,
 		},
 	}
 
-	cmd.Flags().StringVarP(&opts.targetType, "type", "t", "auto", "Target artifact type ('auto', 'dockerfile', 'compose')")
+	cmd.Flags().StringVarP(&opts.targetType, "type", "t", "auto", "Target artifact type ('auto', 'dockerfile', 'compose', 'kubernetes')")
 	cmd.Flags().StringVarP(&opts.format, "format", "f", "text", "Output format ('text' or 'json')")
 	cmd.Flags().StringVarP(&opts.outputDir, "output-dir", "o", "results", "Directory to persist parsed AST output")
 
@@ -74,9 +75,9 @@ func newScanCmd() *cobra.Command {
 	var opts scanOptions
 	cmd := &cobra.Command{
 		Use:   "scan [file]",
-		Short: "Scan a Dockerfile or Docker Compose file for security misconfigurations",
+		Short: "Scan a Dockerfile, Docker Compose file or Kubernetes manifest for security misconfigurations",
 		Long: `Scan performs full static analysis against the target configuration using
-Warden's own rules and, for Dockerfiles, imported trivy-checks rules, persists results in results/, and gates CI pipelines.`,
+Warden's own rules and, for Dockerfiles and Kubernetes manifests, imported trivy-checks rules, persists results in results/, and gates CI pipelines.`,
 		Args:         cobra.MaximumNArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -84,7 +85,7 @@ Warden's own rules and, for Dockerfiles, imported trivy-checks rules, persists r
 		},
 	}
 
-	cmd.Flags().StringVarP(&opts.targetType, "type", "t", "auto", "Target artifact type ('auto', 'dockerfile', 'compose')")
+	cmd.Flags().StringVarP(&opts.targetType, "type", "t", "auto", "Target artifact type ('auto', 'dockerfile', 'compose', 'kubernetes')")
 	cmd.Flags().StringVarP(&opts.format, "format", "f", "text", "Console output format ('text' or 'json')")
 	cmd.Flags().StringVarP(&opts.threshold, "severity-threshold", "s", "HIGH", "CI failure threshold ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW')")
 	cmd.Flags().StringVarP(&opts.outputDir, "output-dir", "o", "results", "Directory to persist scan results")
@@ -101,13 +102,25 @@ func detectTargetType(filePath string, data []byte, requestedType string) (rules
 		return rules.TargetDockerfile, nil
 	case "compose", "docker-compose":
 		return rules.TargetCompose, nil
+	case "kubernetes", "k8s":
+		return rules.TargetKubernetes, nil
 	case "auto", "":
+		// Manifests are recognised by content first. Judging by name would let a manifest
+		// called docker-compose.yml be scanned as something kubectl does not see.
+		_, err := kubernetes.ParseBytes(data, filePath)
+		if err == nil {
+			return rules.TargetKubernetes, nil
+		}
+
 		// Detect from file path
 		base := strings.ToLower(filepath.Base(filePath))
 		if strings.Contains(base, "dockerfile") {
 			return rules.TargetDockerfile, nil
 		}
 		if strings.HasSuffix(base, ".yml") || strings.HasSuffix(base, ".yaml") || strings.Contains(base, "compose") {
+			if !errors.Is(err, kubernetes.ErrNotManifest) {
+				return rules.TargetKubernetes, nil // unreadable: let its parser report why
+			}
 			return rules.TargetCompose, nil
 		}
 
@@ -120,9 +133,9 @@ func detectTargetType(filePath string, data []byte, requestedType string) (rules
 			return rules.TargetCompose, nil
 		}
 
-		return "", fmt.Errorf("unable to detect target type for %q; please specify --type=dockerfile or --type=compose", filePath)
+		return "", fmt.Errorf("unable to detect target type for %q; please specify --type=dockerfile, --type=compose or --type=kubernetes", filePath)
 	default:
-		return "", fmt.Errorf("unsupported type %q: choose 'dockerfile', 'compose', or 'auto'", requestedType)
+		return "", fmt.Errorf("unsupported type %q: choose 'dockerfile', 'compose', 'kubernetes', or 'auto'", requestedType)
 	}
 }
 
@@ -213,6 +226,17 @@ func loadTarget(args []string, requestedType string) (*target, error) {
 		t.ctx.Compose = parsed
 		t.text = parsed.ToHumanReadable()
 		t.json, err = parsed.ToJSON()
+		if err != nil {
+			return nil, err
+		}
+	case rules.TargetKubernetes:
+		objs, err := kubernetes.ParseBytes(data, filePath)
+		if err != nil {
+			return nil, fmt.Errorf("cannot read manifest: %w", err)
+		}
+		t.ctx.Kubernetes = objs
+		t.text = kubernetes.ToHumanReadable(objs)
+		t.json, err = kubernetes.ToJSON(objs)
 		if err != nil {
 			return nil, err
 		}

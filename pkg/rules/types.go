@@ -5,6 +5,7 @@ import (
 
 	"github.com/0DayMonxrch/warden/pkg/parser/compose"
 	"github.com/0DayMonxrch/warden/pkg/parser/dockerfile"
+	"github.com/0DayMonxrch/warden/pkg/parser/kubernetes"
 )
 
 // Severity represents the criticality level of a rule violation.
@@ -44,6 +45,7 @@ type TargetType string
 const (
 	TargetDockerfile TargetType = "Dockerfile"
 	TargetCompose    TargetType = "docker-compose.yml"
+	TargetKubernetes TargetType = "Kubernetes"
 )
 
 // ScanContext encapsulates the parsed state and metadata of the target file.
@@ -52,6 +54,7 @@ type ScanContext struct {
 	TargetType TargetType
 	Dockerfile *dockerfile.ParsedDockerfile
 	Compose    *compose.ParsedCompose
+	Kubernetes []kubernetes.Object
 }
 
 // Finding represents a single misconfiguration detected by a rule.

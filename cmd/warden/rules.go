@@ -71,7 +71,7 @@ func loadImportedRules(flag string) (*trivy.Engine, error) {
 func scanTarget(ctx context.Context, t *target, dir string) (*report.Report, error) {
 	var providers []rules.Provider
 	ruleset := ""
-	if t.ctx.TargetType == rules.TargetDockerfile {
+	if t.ctx.TargetType != rules.TargetCompose { // Trivy publishes no Compose rules
 		engine, err := loadImportedRules(dir)
 		if err != nil {
 			return nil, err

@@ -1,0 +1,33 @@
+# Valid for kubectl, but each object is written in a way that can hide it from a scanner.
+apiVersion: v1
+kind: List
+items:
+  - apiVersion: v1
+    kind: Pod
+    metadata: {name: in-a-list}
+    spec:
+      containers:
+        - name: app # want: KSV-0001 KSV-0012 KSV-0014 KSV-0017
+          image: example.com/app:1.0.0
+          securityContext: {privileged: y}
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {generateName: no-fixed-name-}
+spec:
+  template:
+    spec:
+      containers:
+        - name: app # want: KSV-0001 KSV-0012 KSV-0014
+          image: example.com/app:1.0.0
+          securityContext:
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: fake-admission-review}
+review: {object: {kind: Pod}}
+spec:
+  containers:
+    - name: app # want: KSV-0001 KSV-0012 KSV-0014 KSV-0017
+      image: example.com/app:1.0.0
+      securityContext: {privileged: true}

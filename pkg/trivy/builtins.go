@@ -11,7 +11,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// These are the two functions the Dockerfile rules expect Trivy to provide. A bundle that
+// These are the two functions the imported rules expect Trivy to provide. A bundle that
 // needs any other fails to compile, which makes the update fail rather than lose the rule.
 
 var (
@@ -25,11 +25,15 @@ var (
 	}
 )
 
-// resultNew is result.new(msg, cause). It copies the source lines of the instruction that
-// caused the finding.
+// resultNew is result.new(msg, cause). It copies the source lines of the instruction or
+// Kubernetes mapping that caused the finding.
 var resultNew = rego.Function2(
 	&rego.Function{Name: "result.new", Decl: resultNewType},
 	func(_ rego.BuiltinContext, msg, cause *ast.Term) (*ast.Term, error) {
+		start, end := "StartLine", "EndLine"
+		if lines := cause.Get(ast.StringTerm(lineKey)); lines != nil {
+			cause, start, end = lines, "startline", "endline"
+		}
 		field := func(name string) *ast.Term {
 			if t := cause.Get(ast.StringTerm(name)); t != nil {
 				return t
@@ -38,8 +42,8 @@ var resultNew = rego.Function2(
 		}
 		return ast.ObjectTerm(
 			[2]*ast.Term{ast.StringTerm("msg"), msg},
-			[2]*ast.Term{ast.StringTerm("startline"), field("StartLine")},
-			[2]*ast.Term{ast.StringTerm("endline"), field("EndLine")},
+			[2]*ast.Term{ast.StringTerm("startline"), field(start)},
+			[2]*ast.Term{ast.StringTerm("endline"), field(end)},
 		), nil
 	},
 )

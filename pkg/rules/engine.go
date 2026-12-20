@@ -22,12 +22,13 @@ func Scan(ctx context.Context, sc *ScanContext, providers ...Provider) ([]Findin
 	// Rules skip a nil model, so a missing one would otherwise look like a clean scan.
 	switch {
 	case sc.TargetType == TargetDockerfile && sc.Dockerfile == nil,
-		sc.TargetType == TargetCompose && sc.Compose == nil:
+		sc.TargetType == TargetCompose && sc.Compose == nil,
+		sc.TargetType == TargetKubernetes && len(sc.Kubernetes) == 0:
 		return nil, fmt.Errorf("no parsed %s in scan context", sc.TargetType)
 	}
 
 	rules := GetRulesForTarget(sc.TargetType)
-	if len(rules) == 0 {
+	if len(rules) == 0 && len(providers) == 0 {
 		return nil, fmt.Errorf("no rules for target type %q", sc.TargetType)
 	}
 	var allFindings []Finding

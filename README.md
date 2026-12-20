@@ -1,12 +1,12 @@
 # Warden 🛡️
 
-A static security scanner for **Dockerfiles** and **Docker Compose** files, written in Go. It finds misconfigurations that lead to container escape, privilege escalation and leaked secrets, and can fail a CI pipeline when it does.
+A static security scanner for **Dockerfiles**, **Docker Compose** files and **Kubernetes manifests**, written in Go. It finds misconfigurations that lead to container escape, privilege escalation and leaked secrets, and can fail a CI pipeline when it does.
 
-- **Scalable rules:** Dockerfiles are checked against 26 rules from [trivy-checks](https://github.com/aquasecurity/trivy-checks), run with [Open Policy Agent](https://www.openpolicyagent.org/). One command updates them, with no code change or rebuild.
+- **Scalable rules:** Dockerfiles are checked against 26 rules and Kubernetes manifests against 12 from [trivy-checks](https://github.com/aquasecurity/trivy-checks), run with [Open Policy Agent](https://www.openpolicyagent.org/). One command updates them, with no code change or rebuild.
 - **Real parsers, not regex:** BuildKit's own parser for Dockerfiles and a YAML syntax tree for Compose, so findings point to exact lines.
 - **Hard to bypass:** YAML aliases, merge keys and multi-document files are resolved before scanning. Input Warden cannot read is an error, never a clean result.
 - **Offline by default:** a verified copy of the rules is built into the binary.
-- **Fast:** about 26 ms for a Dockerfile and 4 ms for a Compose file.
+- **Fast:** about 34 ms for a Dockerfile or Kubernetes manifest and 4 ms for a Compose file.
 
 ## Quick start
 
@@ -56,9 +56,9 @@ Reports are also saved to `results/`. Change that with `--output-dir <dir>`, or 
 ## How it works
 
 ```text
-Dockerfile   -> BuildKit parser -> trivy-checks rules (OPA) + RULE-002 -\
-                                                                         +-> report + CI gate
-Compose file -> YAML resolver   -> native Go rules RULE-001 to RULE-007 -/
+Dockerfile   -> BuildKit parser -> trivy-checks rules (OPA) + RULE-002 --\
+Compose file -> YAML resolver   -> native Go rules RULE-001 to RULE-007 --+-> report + CI gate
+K8s manifest -> YAML resolver   -> trivy-checks rules (OPA) -------------/
 ```
 
 **Rule updates are safe.** `warden rules update` checks the download against its SHA-256 digest and compiles it before it replaces the current rules. If anything fails, the old rules stay in use. Imported rules cannot access the network or environment. Every Dockerfile report names its ruleset, and `warden rules update --ref sha256:...` pins one version.
@@ -94,15 +94,14 @@ Each file in [`testdata/samples`](testdata/samples) marks its expected findings 
 
 - Variables such as `${VAR}` or `USER $APP_USER` are not resolved by the native rules. An unresolved `privileged` value is reported as privileged.
 - Compose `extends`, `include` and override files are not followed.
-- Each scan covers one file.
+- Each scan covers one file. Helm, Kustomize and links between manifests are not supported.
 
 ## Roadmap
 
-1. Kubernetes manifests
-2. Multi-file scanning that links findings into attack paths
-3. LLM triage that suggests fixes, with secrets redacted and no effect on the CI gate
-4. Live hosted version
-5. Terraform and AWS configuration
+1. Multi-file Kubernetes scanning that links findings into attack paths
+2. LLM triage that suggests fixes, with secrets redacted and no effect on the CI gate
+3. Live hosted version
+4. Terraform and AWS configuration
 
 ## License
 
