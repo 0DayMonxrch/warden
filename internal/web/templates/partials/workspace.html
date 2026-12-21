@@ -1,0 +1,9 @@
+{{define "workspace"}}
+<div class="workspace">
+  <section class="sheet" aria-label="File">
+    <div class="sheet-head"><span class="filename">{{.File}}</span><span class="fine">{{len .Lines}} lines</span></div>
+    <ol class="source scroll" data-source>{{range .Lines}}<li id="L{{.N}}"{{if or .Flagged .Note}} class="{{if .Flagged}}flagged{{end}}{{if .Note}} note{{end}}"{{end}}><a class="ln" href="#L{{.N}}">{{.N}}</a><code>{{.Text}}</code></li>{{end}}</ol>
+  </section>
+  <section class="findings" aria-label="Report">{{template "report" .Report}}</section>
+</div>
+{{end}}

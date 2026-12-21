@@ -386,10 +386,80 @@ h1, h2, h3, h4 { line-height: 1.2; }
 .clean p { margin: 0; color: var(--muted); }
 .ruleset { margin: 1rem 0 0; padding-top: 0.75rem; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
 
+/* Scan form */
+
+.scan-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(2rem, 5vw, 4rem);
+  align-items: start;
+}
+.notes { margin: 1.5rem 0 0; padding-left: 1.25rem; color: var(--muted); }
+.notes li { margin-bottom: 0.375rem; }
+.notes strong { color: var(--ink); }
+
+.scan-form { display: grid; gap: 1.125rem; padding: 1.5rem; }
+.field { display: grid; gap: 0.375rem; }
+.field-label { font-weight: 600; font-size: 0.9375rem; }
+.scan-form select, .scan-form textarea, .scan-form input[type="file"] {
+  width: 100%;
+  border: 1.5px solid var(--rule);
+  border-radius: var(--r);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+.scan-form select { min-height: 2.5rem; padding: 0 0.75rem; }
+.scan-form textarea { padding: 0.75rem 1rem; font: 0.8125rem/1.6 var(--mono); resize: vertical; min-height: 12rem; }
+.scan-form input[type="file"] { padding: 0.5rem; font-size: 0.875rem; }
+.scan-form input[type="file"]::file-selector-button {
+  margin-right: 0.75rem;
+  padding: 0.5rem 0.875rem;
+  border: 1.5px solid var(--rule);
+  border-radius: var(--r);
+  background: var(--sheet);
+  color: var(--ink);
+  font: 600 0.8125rem/1 var(--sans);
+  cursor: pointer;
+}
+.scan-form select:focus-visible, .scan-form textarea:focus-visible { border-color: var(--ink); }
+.scan-form .button { justify-self: start; }
+
+.or { display: flex; align-items: center; gap: 0.75rem; margin: 0; color: var(--muted); font-size: 0.875rem; }
+.or::before, .or::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+
+.form-error {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-left: 0.375rem solid var(--crit);
+  border-radius: var(--r);
+  background: color-mix(in oklab, var(--crit) 12%, var(--sheet));
+  overflow-wrap: anywhere;
+}
+
+.result-head { display: flex; justify-content: space-between; align-items: end; gap: 1.5rem; flex-wrap: wrap; }
+.result-head h1 { overflow-wrap: anywhere; }
+
+/* Error page: the status is stamped, like a rejected inspection */
+
+.error-page { max-width: 40rem; padding-block: clamp(2rem, 8vw, 6rem); }
+.error-code {
+  display: inline-block;
+  margin: 0 0 1rem;
+  padding: 0 0.75rem 0.25rem;
+  border: 3px solid var(--crit);
+  border-radius: var(--r);
+  color: var(--crit);
+  font: 800 clamp(3.5rem, 9vw, 6rem)/1 var(--display);
+  transform: rotate(-3deg);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .error-code { color: #e0705f; border-color: #e0705f; } }
+:root[data-theme="dark"] .error-code { color: #e0705f; border-color: #e0705f; }
+
 /* Small screens */
 
 @media (max-width: 56rem) {
-  .hero, .cli, .workspace { grid-template-columns: minmax(0, 1fr); }
+  .hero, .cli, .workspace, .scan-layout { grid-template-columns: minmax(0, 1fr); }
   .findings { position: static; }
   .sample-row { grid-template-columns: minmax(0, 1fr) auto; gap: 0.5rem 1rem; }
   .sample-row .kind { grid-column: 1 / -1; }

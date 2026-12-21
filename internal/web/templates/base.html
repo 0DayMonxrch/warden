@@ -13,6 +13,7 @@
 <header class="topbar">
   <a class="wordmark" href="/">Warden</a>
   <nav class="topnav" aria-label="Main">
+    {{if .User}}<a class="button ghost" href="/scan">Scan</a>{{end}}
     <a class="button ghost" href="/demo">Samples</a>
     <a class="button ghost" href="{{repoURL}}">GitHub</a>
     {{with .User}}

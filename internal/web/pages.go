@@ -65,6 +65,10 @@ type view struct {
 
 // render writes the page only once it has rendered in full, so an error never sends half a page.
 func (p *pages) render(w http.ResponseWriter, r *http.Request, name string, data any) {
+	p.renderStatus(w, r, http.StatusOK, name, data)
+}
+
+func (p *pages) renderStatus(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
 	var buf bytes.Buffer
 	set, ok := p.sets[name]
 	if !ok {
@@ -78,5 +82,34 @@ func (p *pages) render(w http.ResponseWriter, r *http.Request, name string, data
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	_, _ = buf.WriteTo(w)
+}
+
+type errorPage struct {
+	Status         int
+	Title, Message string
+	SignIn         bool
+}
+
+// error shows a page for a browser. API routes use writeError instead.
+func (p *pages) error(w http.ResponseWriter, r *http.Request, status int, title, msg string) {
+	p.renderStatus(w, r, status, "error.html", errorPage{Status: status, Title: title, Message: msg})
+}
+
+// requireUser guards pages: a signed-out visitor gets a page that offers sign-in.
+func (p *pages) requireUser(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if userFrom(r.Context()) == nil {
+			p.renderStatus(w, r, http.StatusUnauthorized, "error.html", errorPage{
+				Status: http.StatusUnauthorized, Title: "Sign in to scan your files",
+				Message: "Scanning your own files needs a Google account. The samples need none.", SignIn: true})
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (p *pages) notFound(w http.ResponseWriter, r *http.Request) {
+	p.error(w, r, http.StatusNotFound, "Page not found", "This address does not exist on Warden.")
 }
