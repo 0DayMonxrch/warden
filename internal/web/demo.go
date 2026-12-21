@@ -128,8 +128,8 @@ func newExcerpt(s *demoSample) *excerpt {
 }
 
 func (d *demo) index(p *pages) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		p.render(w, "index.html", indexPage{Hero: d.hero, Samples: d.order})
+	return func(w http.ResponseWriter, r *http.Request) {
+		p.render(w, r, "index.html", indexPage{Hero: d.hero, Samples: d.order})
 	}
 }
 
@@ -153,6 +153,6 @@ func (d *demo) handler(p *pages) http.HandlerFunc {
 				return
 			}
 		}
-		p.render(w, "demo.html", demoPage{Samples: d.order, Current: cur})
+		p.render(w, r, "demo.html", demoPage{Samples: d.order, Current: cur})
 	}
 }

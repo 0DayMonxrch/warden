@@ -87,7 +87,7 @@ func TestReportEscapesFileContent(t *testing.T) {
 		}}),
 	}
 	rec := httptest.NewRecorder()
-	p.render(rec, "demo.html", demoPage{Samples: []*demoSample{s}, Current: s})
+	p.render(rec, httptest.NewRequest(http.MethodGet, "/demo", nil), "demo.html", demoPage{Samples: []*demoSample{s}, Current: s})
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "<script>") ||
 		!strings.Contains(rec.Body.String(), "&lt;script&gt;") {
 		t.Errorf("got %d: %s", rec.Code, rec.Body.String())

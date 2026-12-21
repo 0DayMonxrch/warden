@@ -57,8 +57,14 @@ func newPages(fsys fs.FS, a *assets, log *slog.Logger) (*pages, error) {
 	return p, nil
 }
 
+// view is what every template gets: the signed-in user, if any, and the page's own data.
+type view struct {
+	User *session
+	Data any
+}
+
 // render writes the page only once it has rendered in full, so an error never sends half a page.
-func (p *pages) render(w http.ResponseWriter, name string, data any) {
+func (p *pages) render(w http.ResponseWriter, r *http.Request, name string, data any) {
 	var buf bytes.Buffer
 	set, ok := p.sets[name]
 	if !ok {
@@ -66,7 +72,7 @@ func (p *pages) render(w http.ResponseWriter, name string, data any) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	if err := set.ExecuteTemplate(&buf, "base.html", data); err != nil {
+	if err := set.ExecuteTemplate(&buf, "base.html", view{User: userFrom(r.Context()), Data: data}); err != nil {
 		p.log.Error("render failed", "page", name, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return

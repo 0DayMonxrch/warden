@@ -76,6 +76,9 @@ h1, h2, h3, h4 { line-height: 1.2; }
 }
 
 .topnav { display: flex; gap: 0.25rem; align-items: center; }
+.signout { display: flex; align-items: center; gap: 0.25rem; margin: 0 0 0 0.5rem; padding-left: 0.75rem; border-left: 1px solid var(--rule); }
+.who { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.875rem; color: var(--muted); }
+@media (max-width: 40rem) { .who { display: none; } }
 
 .footer {
   display: flex;

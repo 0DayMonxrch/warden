@@ -24,11 +24,32 @@ func newTestRules(t *testing.T) *trivy.Engine {
 	return e
 }
 
-const testSecret = "0123456789abcdef0123456789abcdef"
+const (
+	testSecret    = "0123456789abcdef0123456789abcdef"
+	testPublicURL = "https://warden.test"
+)
+
+// testConfig fills what a test leaves empty with valid keys and a fake Google.
+func testConfig(t *testing.T, cfg Config) Config {
+	t.Helper()
+	if cfg.PublicURL == "" {
+		cfg.PublicURL = testPublicURL
+	}
+	if cfg.SessionKey == nil {
+		cfg.SessionKey = []byte(strings.Repeat("s", 32))
+	}
+	if cfg.UserIDKey == nil {
+		cfg.UserIDKey = []byte(strings.Repeat("u", 32))
+	}
+	if cfg.Google == nil {
+		cfg.Google = &GoogleConfig{ClientID: "client-id", ClientSecret: "client-secret", IssuerURL: newFakeIDP(t).URL}
+	}
+	return cfg
+}
 
 func newTestServer(t *testing.T, cfg Config) http.Handler {
 	t.Helper()
-	h, err := New(cfg, newTestRules(t), slog.New(slog.DiscardHandler))
+	h, err := New(t.Context(), testConfig(t, cfg), newTestRules(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,13 +66,22 @@ func get(h http.Handler, path, origin string) *httptest.ResponseRecorder {
 	return rec
 }
 
-// Production must not start without the secret that proves a request came through Cloudflare.
+// Production must not start with a missing or weak secret, or without sign-in.
 func TestNewRejectsWeakConfig(t *testing.T) {
-	for name, cfg := range map[string]Config{
-		"no secret":    {},
-		"short secret": {OriginSecret: "short"},
+	for name, edit := range map[string]func(*Config){
+		"no origin secret":    func(c *Config) { c.OriginSecret = "" },
+		"short origin secret": func(c *Config) { c.OriginSecret = "short" },
+		"short session key":   func(c *Config) { c.SessionKey = []byte("short") },
+		"short user ID key":   func(c *Config) { c.UserIDKey = []byte("short") },
+		"no Google":           func(c *Config) { c.Google = &GoogleConfig{} },
+		"http public URL":     func(c *Config) { c.PublicURL = "http://warden.test" },
 	} {
-		if _, err := New(cfg, newTestRules(t), slog.New(slog.DiscardHandler)); err == nil {
+		cfg := testConfig(t, Config{OriginSecret: testSecret})
+		edit(&cfg)
+		if cfg.Google.ClientID == "" {
+			cfg.Google = nil
+		}
+		if _, err := New(t.Context(), cfg, newTestRules(t), slog.New(slog.DiscardHandler)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -60,7 +90,7 @@ func TestNewRejectsWeakConfig(t *testing.T) {
 // W9: requests that did not come through Cloudflare are rejected, on every route.
 func TestOriginCheck(t *testing.T) {
 	h := newTestServer(t, Config{OriginSecret: testSecret})
-	for _, path := range []string{"/", "/healthz", "/demo", "/no-such-page"} {
+	for _, path := range []string{"/", "/healthz", "/demo", "/auth/google/login", "/v1/me", "/no-such-page"} {
 		for origin, want := range map[string]int{
 			"":                          http.StatusForbidden,
 			"wrong":                     http.StatusForbidden,
