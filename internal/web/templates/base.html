@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{block "title" .}}Warden{{end}}</title>
+<link rel="stylesheet" href="{{asset "app.css"}}">
+</head>
+<body>
+<header class="site">
+  <a class="brand" href="/">Warden</a>
+  <a href="{{repoURL}}">Source and CLI on GitHub</a>
+</header>
+<main>{{block "main" .}}{{end}}</main>
+<footer class="site">
+  <p>Warden scans Dockerfiles, Docker Compose files and Kubernetes manifests for security misconfigurations.
+  For CI gating and folder scans, <a href="{{repoURL}}">build the CLI from source</a>.</p>
+</footer>
+</body>
+</html>
