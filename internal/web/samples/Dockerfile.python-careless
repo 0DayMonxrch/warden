@@ -1,0 +1,15 @@
+# Drops to a user for the install, then goes back to root.
+# want-file: DS-0026
+# want: DS-0001
+FROM python:latest
+# want: DS-0031
+ENV API_TOKEN=not-a-real-token
+ADD https://example.com/tool.tar.gz /opt/
+RUN curl -sSL https://example.com/install.sh | bash
+USER app
+RUN pip install --user -r requirements.txt
+# want: RULE-002
+USER root
+# want: DS-0004
+EXPOSE 22
+CMD python app.py
