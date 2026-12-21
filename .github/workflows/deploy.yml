@@ -1,0 +1,89 @@
+name: Deploy
+
+# Deploys main to Lambda after CI passes on it. Infrastructure is created by hand (docs/deploy.md);
+# this workflow only replaces the code and moves the `live` alias.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false # never stop a deploy halfway
+
+jobs:
+  deploy:
+    # Only a successful CI run for a push to main. workflow_run also fires for PR runs, whose
+    # code must never reach this job: it has AWS credentials.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+      id-token: write # OIDC: AWS trusts this repository's production environment, no stored keys
+    env:
+      GO_VERSION: 1.27.x
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }} # the commit CI tested
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Build
+        run: |
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bootstrap ./cmd/warden-web
+          zip -j function.zip bootstrap
+
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Deploy
+        id: deploy
+        env:
+          FUNCTION: ${{ vars.LAMBDA_FUNCTION }}
+        run: |
+          previous=$(aws lambda get-alias --function-name "$FUNCTION" --name live --query FunctionVersion --output text)
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          aws lambda update-function-code --function-name "$FUNCTION" --zip-file fileb://function.zip > /dev/null
+          aws lambda wait function-updated-v2 --function-name "$FUNCTION"
+          version=$(aws lambda publish-version --function-name "$FUNCTION" --query Version --output text)
+          aws lambda update-alias --function-name "$FUNCTION" --name live --function-version "$version" > /dev/null
+          echo "Deployed version $version (previous $previous)"
+
+      - name: Smoke test
+        id: smoke
+        env:
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if [ "$(curl -fsS --max-time 30 "$PUBLIC_URL/healthz")" = "ok" ]; then
+              echo "Healthy"; exit 0
+            fi
+            sleep 10
+          done
+          echo "Smoke test failed"; exit 1
+
+      - name: Roll back
+        if: failure() && steps.deploy.outputs.previous != ''
+        env:
+          FUNCTION: ${{ vars.LAMBDA_FUNCTION }}
+          PREVIOUS: ${{ steps.deploy.outputs.previous }}
+        run: |
+          aws lambda update-alias --function-name "$FUNCTION" --name live --function-version "$PREVIOUS" > /dev/null
+          echo "Rolled back to version $PREVIOUS"
