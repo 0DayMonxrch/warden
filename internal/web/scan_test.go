@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/0DayMonxrch/warden/pkg/report"
 	"github.com/0DayMonxrch/warden/pkg/scan"
@@ -254,7 +256,7 @@ func TestUploadNotStoredOrLogged(t *testing.T) {
 	var logs bytes.Buffer
 	b := signedIn(t, slog.New(slog.NewJSONHandler(&logs, nil)))
 	const marker = "SECRET-MARKER-5f2c"
-	file := []byte("FROM alpine\nENV TOKEN=" + marker + "\n" + strings.Repeat("# padding\n", 150_000))
+	file := []byte("FROM alpine\nENV TOKEN=" + marker + "\n" + strings.Repeat("# "+strings.Repeat("p", 1000)+"\n", 1500))
 	if rec := b.do(multipartScan(t, "/v1/scans", nil, "Dockerfile", file)); rec.Code != http.StatusOK {
 		t.Fatalf("got %d", rec.Code)
 	}
@@ -383,4 +385,66 @@ func TestHostileInputIsInert(t *testing.T) {
 	}
 	evil, _ := signIn(t, func(c map[string]any) { c["name"] = img + script; c["email"] = `"` + img })
 	assertInert("profile name", evil.get("/").Body.String(), rlo)
+}
+
+// F1: line count, not only bytes, bounds the memory a result page needs.
+// F2: imported Dockerfile rules are quadratic in instructions, so their count is bounded too.
+func TestScanComplexityCaps(t *testing.T) {
+	lines := func(n int) string { return "FROM a\n" + strings.Repeat("# c\n", n-1) }
+	runs := func(n int) string { return "FROM a\n" + strings.Repeat("RUN a\n", n-1) }
+	for name, tt := range map[string]struct {
+		content string
+		want    int
+		code    string
+	}{
+		"at line cap":          {lines(maxLines), http.StatusOK, ""},
+		"over line cap":        {lines(maxLines + 1), http.StatusUnprocessableEntity, "too_many_lines"},
+		"blank-line flood":     {"FROM a" + strings.Repeat("\n", maxFileSize-10), http.StatusUnprocessableEntity, "too_many_lines"},
+		"over instruction cap": {runs(maxInstructions + 1), http.StatusUnprocessableEntity, "too_complex"},
+	} {
+		b := signedIn(t, slog.New(slog.DiscardHandler))
+		start := time.Now()
+		rec := b.do(multipartScan(t, "/v1/scans", map[string]string{"type": "dockerfile", "content": tt.content}, "", nil))
+		var body struct {
+			Error struct{ Code string } `json:"error"`
+		}
+		_ = json.NewDecoder(rec.Body).Decode(&body)
+		if rec.Code != tt.want || body.Error.Code != tt.code {
+			t.Errorf("%s: got %d %q, want %d %q", name, rec.Code, body.Error.Code, tt.want, tt.code)
+		}
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%s: took %v", name, d)
+		}
+	}
+}
+
+// F1: the API does not build the page's line view.
+func TestAPIDoesNotBuildLines(t *testing.T) {
+	s := newScanner(newTestRules(t), slog.New(slog.DiscardHandler))
+	release, _ := s.acquire("u")
+	res, err := s.run(t.Context(), "u", scanInput{Name: "Dockerfile", Data: []byte(dockerfile)}, release)
+	if err != nil || res.Lines != nil {
+		t.Errorf("got %v lines, %v", len(res.Lines), err)
+	}
+}
+
+// F3: a panic while scanning is an internal error, not a crashed process, and frees its slot.
+func TestScanPanicRecovered(t *testing.T) {
+	s := newScanner(newTestRules(t), slog.New(slog.DiscardHandler))
+	s.scanFn = func(context.Context, scanInput) outcome { panic("parser bug") }
+	release, _ := s.acquire("u")
+	if _, err := s.run(t.Context(), "u", scanInput{Name: "Dockerfile", Data: []byte(dockerfile)}, release); err == nil {
+		t.Fatal("no error")
+	}
+	if len(s.slots) != 0 {
+		t.Error("slot not freed")
+	}
+}
+
+// F4: long names are cut at a character boundary.
+func TestCleanNameKeepsUTF8(t *testing.T) {
+	name := cleanName(strings.Repeat("a", 254)+"é.Dockerfile", "x")
+	if !utf8.ValidString(name) || len(name) > 255 {
+		t.Errorf("got %d bytes, valid %v", len(name), utf8.ValidString(name))
+	}
 }
