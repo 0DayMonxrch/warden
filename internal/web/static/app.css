@@ -56,3 +56,26 @@ footer.site { color: var(--muted); font-size: 0.875rem; border-top: 1px solid va
 .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 
 .note { color: var(--muted); font-size: 0.875rem; }
+
+.samples { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.samples a { padding: 0.4rem 0.8rem; border: 1px solid var(--border); border-radius: var(--radius); text-decoration: none; }
+.samples a[aria-current] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; }
+@media (max-width: 48rem) { .workspace { grid-template-columns: minmax(0, 1fr); } }
+.workspace h2 { font-size: 1rem; font-family: monospace; }
+
+.source { margin: 0; padding: 0.75rem 0 0.75rem 3rem; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; font-size: 0.8125rem; color: var(--muted); }
+.source code { color: var(--fg); white-space: pre; }
+.source li:target { background: #fff4c2; }
+
+.finding { padding: 0.75rem 1rem; margin-bottom: 0.75rem; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); }
+.finding h3 { font-size: 1rem; margin: 0 0 0.5rem; }
+.finding p { margin: 0.25rem 0; overflow-wrap: anywhere; }
+
+.sev { display: inline-block; padding: 0 0.4rem; border-radius: 4px; font-size: 0.75rem; font-weight: 700; color: #fff; background: var(--muted); }
+.sev-CRITICAL { background: #8e1519; }
+.sev-HIGH { background: #c4301c; }
+.sev-MEDIUM { background: #9a6700; }
+.sev-LOW { background: #4a6a8a; }
+.clean { padding: 1rem; background: #e6f4ea; border-radius: var(--radius); }

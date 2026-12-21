@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/0DayMonxrch/warden/internal/web"
+	"github.com/0DayMonxrch/warden/pkg/trivy"
 )
 
 func main() {
@@ -35,7 +36,12 @@ func run(logger *slog.Logger) error {
 	if *dev {
 		logger.Warn("dev mode: origin check is off")
 	}
-	h, err := web.New(cfg, logger)
+	// The embedded rules only: the server never downloads rules (WS15).
+	engine, err := trivy.LoadEmbedded()
+	if err != nil {
+		return err
+	}
+	h, err := web.New(cfg, engine, logger)
 	if err != nil {
 		return err
 	}

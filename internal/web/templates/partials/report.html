@@ -1,0 +1,28 @@
+{{define "report"}}
+<div class="report">
+  <p class="summary">
+    {{.Summary.Total}} findings:
+    <span class="sev sev-CRITICAL">{{.Summary.Critical}} critical</span>
+    <span class="sev sev-HIGH">{{.Summary.High}} high</span>
+    <span class="sev sev-MEDIUM">{{.Summary.Medium}} medium</span>
+    <span class="sev sev-LOW">{{.Summary.Low}} low</span>
+  </p>
+  {{with .Unresolved}}
+  <div class="unresolved"><h3>Roles that could not be checked</h3><ul>
+    {{range .}}<li>{{.Message}} ({{.File}}:{{.Line}})</li>{{end}}
+  </ul></div>
+  {{end}}
+  {{range .Findings}}
+  <article class="finding">
+    <h3><span class="sev sev-{{.Severity}}">{{.Severity}}</span> {{.RuleID}}: {{.RuleName}}</h3>
+    <p>{{if .Line}}<a href="#L{{.Line}}">Line {{.Line}}{{if gt .EndLine .Line}}–{{.EndLine}}{{end}}</a>: {{end}}{{.Message}}</p>
+    {{with .Related}}<ol class="path">{{range .}}<li>{{.Message}} ({{.File}}:{{.Line}})</li>{{end}}</ol>{{end}}
+    {{with .AttackVector}}<p><strong>Attack:</strong> {{.}}</p>{{end}}
+    <p><strong>Fix:</strong> {{.Mitigation}}</p>
+  </article>
+  {{else}}
+  <p class="clean">No misconfigurations found.</p>
+  {{end}}
+  {{with .Ruleset}}<p class="note">Imported rules: {{.}}</p>{{end}}
+</div>
+{{end}}

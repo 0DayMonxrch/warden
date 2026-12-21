@@ -1,0 +1,24 @@
+# A monitoring agent with far more host access than it needs.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-agent
+  namespace: monitoring
+spec:
+  selector: {matchLabels: {app: node-agent}} # want: KSV-0006 KSV-0008 KSV-0009 KSV-0010 KSV-0023
+  template:
+    metadata: {labels: {app: node-agent}}
+    spec:
+      hostNetwork: true
+      hostPID: true
+      hostIPC: yes
+      containers:
+        - name: agent # want: KSV-0001 KSV-0005 KSV-0012 KSV-0014 KSV-0017 KSV-0022
+          image: example.com/agent:1.4.2
+          securityContext:
+            privileged: yes
+            capabilities: {add: [SYS_ADMIN]}
+          volumeMounts: [{name: docker, mountPath: /var/run/docker.sock}]
+      volumes:
+        - name: docker
+          hostPath: {path: /var/run/docker.sock}

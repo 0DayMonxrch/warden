@@ -14,8 +14,9 @@ import (
 //go:embed templates
 var templateFS embed.FS
 
-// pages holds one template set per page: the base layout plus that page's blocks. A new page is
-// a new file in templates/. The map is filled by newPages and only read afterwards.
+// pages holds one template set per page: the base layout, the partials in templates/partials/
+// and that page's blocks. A new page is a new file in templates/. The map is filled by
+// newPages and only read afterwards.
 type pages struct {
 	sets map[string]*template.Template
 	log  *slog.Logger
@@ -25,7 +26,7 @@ func newPages(fsys fs.FS, a *assets, log *slog.Logger) (*pages, error) {
 	base, err := template.New("base.html").Funcs(template.FuncMap{
 		"asset":   a.path,
 		"repoURL": func() string { return RepoURL },
-	}).ParseFS(fsys, "templates/base.html")
+	}).ParseFS(fsys, "templates/base.html", "templates/partials/*.html")
 	if err != nil {
 		return nil, err
 	}

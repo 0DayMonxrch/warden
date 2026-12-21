@@ -6,14 +6,29 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/0DayMonxrch/warden/pkg/trivy"
 )
+
+// testRules compiles the embedded rules once for all tests.
+var testRules = sync.OnceValues(trivy.LoadEmbedded)
+
+func newTestRules(t *testing.T) *trivy.Engine {
+	t.Helper()
+	e, err := testRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
 
 const testSecret = "0123456789abcdef0123456789abcdef"
 
 func newTestServer(t *testing.T, cfg Config) http.Handler {
 	t.Helper()
-	h, err := New(cfg, slog.New(slog.DiscardHandler))
+	h, err := New(cfg, newTestRules(t), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +51,7 @@ func TestNewRejectsWeakConfig(t *testing.T) {
 		"no secret":    {},
 		"short secret": {OriginSecret: "short"},
 	} {
-		if _, err := New(cfg, slog.New(slog.DiscardHandler)); err == nil {
+		if _, err := New(cfg, newTestRules(t), slog.New(slog.DiscardHandler)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -45,7 +60,7 @@ func TestNewRejectsWeakConfig(t *testing.T) {
 // W9: requests that did not come through Cloudflare are rejected, on every route.
 func TestOriginCheck(t *testing.T) {
 	h := newTestServer(t, Config{OriginSecret: testSecret})
-	for _, path := range []string{"/", "/healthz", "/no-such-page"} {
+	for _, path := range []string{"/", "/healthz", "/demo", "/no-such-page"} {
 		for origin, want := range map[string]int{
 			"":                          http.StatusForbidden,
 			"wrong":                     http.StatusForbidden,

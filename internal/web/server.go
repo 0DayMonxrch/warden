@@ -7,6 +7,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+
+	"github.com/0DayMonxrch/warden/pkg/trivy"
 )
 
 // RepoURL is linked from every page (W10).
@@ -24,10 +26,18 @@ type Config struct {
 }
 
 // New returns the app's handler. Outside dev mode it refuses to start without an origin secret,
-// so a missing parameter cannot leave the function URL open.
-func New(cfg Config, log *slog.Logger) (http.Handler, error) {
+// so a missing parameter cannot leave the function URL open. engine is the compiled imported
+// rules, shared by all requests so they compile once per instance.
+func New(cfg Config, engine *trivy.Engine, log *slog.Logger) (http.Handler, error) {
 	if !cfg.Dev && len(cfg.OriginSecret) < minSecretLen {
 		return nil, fmt.Errorf("origin secret must be at least %d bytes; use -dev to run without Cloudflare", minSecretLen)
+	}
+	if engine == nil {
+		return nil, fmt.Errorf("imported rules are required")
+	}
+	d, err := newDemo(engine)
+	if err != nil {
+		return nil, err
 	}
 	a, err := newAssets(staticFS)
 	if err != nil {
@@ -40,6 +50,8 @@ func New(cfg Config, log *slog.Logger) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", p.handler("index.html"))
+	mux.HandleFunc("GET /demo", d.handler(p))
+	mux.HandleFunc("GET /demo/{sample}", d.handler(p))
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.Handle("GET /static/{name}", a)
 
@@ -50,7 +62,8 @@ func New(cfg Config, log *slog.Logger) (http.Handler, error) {
 	return securityHeaders(h), nil
 }
 
-// healthz is the deploy smoke test. New has already loaded every template and asset.
+// healthz is the deploy smoke test. New has already loaded every template and asset, compiled
+// the rules and scanned the demo samples.
 func healthz(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	_, _ = io.WriteString(w, "ok\n")

@@ -1,0 +1,16 @@
+{{define "title"}}{{.Current.Title}}: Warden demo{{end}}
+{{define "main"}}
+<nav class="samples" aria-label="Samples">
+  {{range .Samples}}<a href="/demo/{{.ID}}"{{if eq .ID $.Current.ID}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
+</nav>
+<h1>{{.Current.Title}}</h1>
+<p>{{.Current.About}}</p>
+<div class="workspace">
+  <section aria-label="File">
+    <h2>{{.Current.File}}</h2>
+    <ol class="source">{{range .Current.Lines}}<li id="L{{.N}}"><code>{{.Text}}</code></li>{{end}}</ol>
+  </section>
+  <section aria-label="Report">{{template "report" .Current.Report}}</section>
+</div>
+<p class="note">Sign in to scan your own file, or <a href="{{repoURL}}">use the CLI</a> to gate CI.</p>
+{{end}}
