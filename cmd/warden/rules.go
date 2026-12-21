@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/0DayMonxrch/warden/pkg/report"
-	"github.com/0DayMonxrch/warden/pkg/rules"
+	"github.com/0DayMonxrch/warden/pkg/scan"
 	"github.com/0DayMonxrch/warden/pkg/trivy"
 )
 
@@ -67,28 +67,19 @@ func loadImportedRules(flag string) (*trivy.Engine, error) {
 	return trivy.Load(dir)
 }
 
-// scanTarget runs the native rules and, where they apply, the imported ones.
+// scanTarget compiles the imported rules only for targets that use them.
 func scanTarget(ctx context.Context, t *target, dir string) (*report.Report, error) {
-	var providers []rules.Provider
-	ruleset := ""
-	if t.ctx.TargetType != rules.TargetCompose { // Trivy publishes no Compose rules
-		engine, err := loadImportedRules(dir)
-		if err != nil {
+	var engine *trivy.Engine
+	if scan.UsesImportedRules(t.ctx.TargetType) {
+		var err error
+		if engine, err = loadImportedRules(dir); err != nil {
 			return nil, err
 		}
-		providers = append(providers, engine)
-		ruleset = engine.Source().String()
 	}
-
-	findings, err := rules.Scan(ctx, t.ctx, providers...)
+	rep, err := scan.Run(ctx, t.ctx, engine)
 	if err != nil {
 		return nil, err
 	}
-	rep := report.NewReport(t.ctx.FilePath, t.ctx.TargetType, findings)
-	rep.Ruleset = ruleset
 	rep.FilesSkipped = t.skipped
-	if rep.Unresolved, err = rules.UnresolvedRoles(t.ctx.Kubernetes); err != nil {
-		return nil, err
-	}
 	return rep, nil
 }
