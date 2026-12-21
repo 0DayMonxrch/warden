@@ -7,16 +7,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
 
-	"github.com/0DayMonxrch/warden/pkg/parser/compose"
-	"github.com/0DayMonxrch/warden/pkg/parser/dockerfile"
 	"github.com/0DayMonxrch/warden/pkg/parser/kubernetes"
 	"github.com/0DayMonxrch/warden/pkg/report"
 	"github.com/0DayMonxrch/warden/pkg/rules"
+	"github.com/0DayMonxrch/warden/pkg/scan"
 	"github.com/spf13/cobra"
 )
 
@@ -99,50 +97,6 @@ above the threshold, 2 if the scan could not run or finish.`,
 	return cmd
 }
 
-func detectTargetType(filePath string, data []byte, requestedType string) (rules.TargetType, error) {
-	req := strings.ToLower(strings.TrimSpace(requestedType))
-	switch req {
-	case "dockerfile":
-		return rules.TargetDockerfile, nil
-	case "compose", "docker-compose":
-		return rules.TargetCompose, nil
-	case "kubernetes", "k8s":
-		return rules.TargetKubernetes, nil
-	case "auto", "":
-		// Manifests are recognised by content first. Judging by name would let a manifest
-		// called docker-compose.yml be scanned as something kubectl does not see.
-		_, err := kubernetes.ParseBytes(data, filePath)
-		if err == nil {
-			return rules.TargetKubernetes, nil
-		}
-
-		// Detect from file path
-		base := strings.ToLower(filepath.Base(filePath))
-		if strings.Contains(base, "dockerfile") {
-			return rules.TargetDockerfile, nil
-		}
-		if strings.HasSuffix(base, ".yml") || strings.HasSuffix(base, ".yaml") || strings.Contains(base, "compose") {
-			if !errors.Is(err, kubernetes.ErrNotManifest) {
-				return rules.TargetKubernetes, nil // unreadable: let its parser report why
-			}
-			return rules.TargetCompose, nil
-		}
-
-		// Sniff data content
-		content := string(data)
-		if strings.HasPrefix(strings.TrimSpace(content), "FROM ") || strings.Contains(content, "\nFROM ") {
-			return rules.TargetDockerfile, nil
-		}
-		if strings.Contains(content, "services:") || strings.Contains(content, "version:") {
-			return rules.TargetCompose, nil
-		}
-
-		return "", fmt.Errorf("unable to detect target type for %q; please specify --type=dockerfile, --type=compose or --type=kubernetes", filePath)
-	default:
-		return "", fmt.Errorf("unsupported type %q: choose 'dockerfile', 'compose', 'kubernetes', or 'auto'", requestedType)
-	}
-}
-
 func readInput(args []string) (string, []byte, error) {
 	if len(args) == 0 || args[0] == "-" {
 		stat, err := os.Stdin.Stat()
@@ -208,47 +162,11 @@ func loadTarget(ctx context.Context, args []string, requestedType string) (*targ
 	if err != nil {
 		return nil, err
 	}
-	targetType, err := detectTargetType(filePath, data, requestedType)
+	sc, err := scan.Parse(filePath, data, requestedType)
 	if err != nil {
 		return nil, err
 	}
-
-	t := &target{ctx: &rules.ScanContext{FilePath: filePath, TargetType: targetType}}
-	switch targetType {
-	case rules.TargetDockerfile:
-		parsed, err := dockerfile.ParseBytes(data)
-		if err != nil {
-			return nil, fmt.Errorf("dockerfile syntax error: %w", err)
-		}
-		parsed.FilePath = filePath
-		t.ctx.Dockerfile = parsed
-		t.text = parsed.ToHumanReadable()
-		t.json, err = parsed.ToJSON()
-		if err != nil {
-			return nil, err
-		}
-	case rules.TargetCompose:
-		parsed, err := compose.ParseBytes(data)
-		if err != nil {
-			return nil, fmt.Errorf("compose syntax error: %w", err)
-		}
-		parsed.FilePath = filePath
-		t.ctx.Compose = parsed
-		t.text = parsed.ToHumanReadable()
-		t.json, err = parsed.ToJSON()
-		if err != nil {
-			return nil, err
-		}
-	case rules.TargetKubernetes:
-		objs, err := kubernetes.ParseBytes(data, filePath)
-		if err != nil {
-			return nil, fmt.Errorf("cannot read manifest: %w", err)
-		}
-		return kubernetesTarget(filePath, objs)
-	default:
-		return nil, fmt.Errorf("no parser for target type %q", targetType)
-	}
-	return t, nil
+	return newTarget(sc)
 }
 
 func loadFolderTarget(ctx context.Context, dir, requestedType string) (*target, error) {
@@ -261,7 +179,7 @@ func loadFolderTarget(ctx context.Context, dir, requestedType string) (*target, 
 	if err != nil {
 		return nil, err
 	}
-	t, err := kubernetesTarget(dir, objs)
+	t, err := newTarget(&rules.ScanContext{FilePath: dir, TargetType: rules.TargetKubernetes, Kubernetes: objs})
 	if err != nil {
 		return nil, err
 	}
@@ -269,16 +187,27 @@ func loadFolderTarget(ctx context.Context, dir, requestedType string) (*target, 
 	return t, nil
 }
 
-func kubernetesTarget(path string, objs []kubernetes.Object) (*target, error) {
-	json, err := kubernetes.ToJSON(objs)
+// newTarget renders the parsed input for the parse command and parsed-output.json.
+func newTarget(sc *rules.ScanContext) (*target, error) {
+	t := &target{ctx: sc}
+	var err error
+	switch sc.TargetType {
+	case rules.TargetDockerfile:
+		t.text = sc.Dockerfile.ToHumanReadable()
+		t.json, err = sc.Dockerfile.ToJSON()
+	case rules.TargetCompose:
+		t.text = sc.Compose.ToHumanReadable()
+		t.json, err = sc.Compose.ToJSON()
+	case rules.TargetKubernetes:
+		t.text = kubernetes.ToHumanReadable(sc.Kubernetes)
+		t.json, err = kubernetes.ToJSON(sc.Kubernetes)
+	default:
+		err = fmt.Errorf("no parser for target type %q", sc.TargetType)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &target{
-		ctx:  &rules.ScanContext{FilePath: path, TargetType: rules.TargetKubernetes, Kubernetes: objs},
-		json: json,
-		text: kubernetes.ToHumanReadable(objs),
-	}, nil
+	return t, nil
 }
 
 func runParse(cmd *cobra.Command, args []string, opts parseOptions) error {
