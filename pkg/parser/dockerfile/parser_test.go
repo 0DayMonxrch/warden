@@ -2,6 +2,8 @@ package dockerfile
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -155,5 +157,32 @@ USER 1000
 	}
 	if !strings.Contains(humanOut, "USER") {
 		t.Errorf("human output missing USER instruction: %s", humanOut)
+	}
+}
+
+// A file that docker build would refuse is not a Dockerfile: scanning it would report findings
+// for a file that cannot exist, and a typo'd file would look checked.
+func TestParseRejectsNonDockerfiles(t *testing.T) {
+	for _, tt := range []struct {
+		file string
+		ok   bool
+	}{
+		{"testdata/not-a-dockerfile.txt", false},
+		{"testdata/run-before-from.Dockerfile", false},
+		{"testdata/comments-only.Dockerfile", false},
+		{"testdata/arg-before-from.Dockerfile", true},
+		{"../../../testdata/samples/Dockerfile.reset-user", true}, // labs-only FROM --reset
+	} {
+		data, err := os.ReadFile(tt.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = ParseBytes(data)
+		if (err == nil) != tt.ok {
+			t.Errorf("%s: err %v", tt.file, err)
+		}
+		if !tt.ok && !errors.Is(err, ErrNotDockerfile) {
+			t.Errorf("%s: %v is not ErrNotDockerfile", tt.file, err)
+		}
 	}
 }
