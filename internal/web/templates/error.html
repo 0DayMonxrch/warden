@@ -1,0 +1,13 @@
+{{define "title"}}{{.Data.Title}}: Warden{{end}}
+{{define "main"}}
+<section class="error-page">
+  <p class="error-code" aria-hidden="true">{{.Data.Status}}</p>
+  <h1 class="display small">{{.Data.Title}}</h1>
+  <p class="lede">{{.Data.Message}}</p>
+  <div class="actions">
+    {{if .Data.SignIn}}<a class="button primary large" href="/auth/google/login">Sign in with Google</a>{{end}}
+    <a class="button {{if .Data.SignIn}}secondary{{else}}primary{{end}} large" href="/demo">Try our samples!</a>
+    <a class="button secondary large" href="/">Back to the first page</a>
+  </div>
+</section>
+{{end}}

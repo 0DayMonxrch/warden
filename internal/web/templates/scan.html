@@ -1,0 +1,36 @@
+{{define "title"}}Scan a file: Warden{{end}}
+{{define "main"}}
+<div class="scan-layout">
+  <section class="scan-intro">
+    <h1 class="display small">Scan a file</h1>
+    <p class="lede">Upload or paste one Dockerfile, Docker Compose file or Kubernetes manifest. Warden runs the same rules as the CLI.</p>
+    <ul class="notes">
+      <li>Your file is scanned in memory and never stored.</li>
+      <li><strong>Do not upload real secrets.</strong> Reports name the variables that hold them.</li>
+      <li>Files up to 2 MB, and 10 scans every 10 minutes.</li>
+    </ul>
+  </section>
+  <form class="sheet scan-form" method="post" action="/scan" enctype="multipart/form-data">
+    {{with .Data.Error}}<p class="form-error" role="alert">{{.}}</p>{{end}}
+    <label class="field">
+      <span class="field-label">File type</span>
+      <select name="type">
+        <option value="auto"{{if eq .Data.Type "auto" ""}} selected{{end}}>Detect automatically</option>
+        <option value="dockerfile"{{if eq .Data.Type "dockerfile"}} selected{{end}}>Dockerfile</option>
+        <option value="compose"{{if eq .Data.Type "compose"}} selected{{end}}>Docker Compose</option>
+        <option value="kubernetes"{{if eq .Data.Type "kubernetes"}} selected{{end}}>Kubernetes manifest</option>
+      </select>
+    </label>
+    <label class="field">
+      <span class="field-label">Upload a file</span>
+      <input type="file" name="file">
+    </label>
+    <p class="or"><span>or</span></p>
+    <label class="field">
+      <span class="field-label">Paste its contents</span>
+      <textarea name="content" rows="14" spellcheck="false" autocomplete="off" placeholder="FROM alpine:3.21">{{.Data.Content}}</textarea>
+    </label>
+    <button class="button primary large" type="submit">Scan file</button>
+  </form>
+</div>
+{{end}}

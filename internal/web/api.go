@@ -41,3 +41,7 @@ func me(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]user{"user": {u.UserID, u.Name, u.Email}})
 }
+
+func apiNotFound(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusNotFound, "not_found", "No such API route.")
+}

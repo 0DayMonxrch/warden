@@ -5,7 +5,6 @@ import (
 	"embed"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/0DayMonxrch/warden/pkg/report"
@@ -91,14 +90,7 @@ func newDemo(engine *trivy.Engine) (*demo, error) {
 			return nil, fmt.Errorf("demo sample %s: %w", s.ID, err)
 		}
 		ds := &demoSample{sample: s, Report: rep}
-		flagged := map[int]bool{}
-		for _, f := range rep.Findings {
-			flagged[f.Line] = true
-		}
-		for i, text := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
-			ds.Lines = append(ds.Lines, line{N: i + 1, Text: text, Flagged: flagged[i+1],
-				Note: strings.HasPrefix(text, "# want")})
-		}
+		ds.Lines = newLines(data, rep.Findings, true)
 		d.order = append(d.order, ds)
 		d.byID[s.ID] = ds
 	}

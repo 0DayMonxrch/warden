@@ -42,6 +42,7 @@ type auth struct {
 	sealer    *sealer
 	userIDKey []byte
 	log       *slog.Logger
+	pages     *pages // set by New once the templates are loaded
 
 	// nil when sign-in is not configured, which only -dev allows
 	oauth    *oauth2.Config
@@ -93,9 +94,16 @@ type loginState struct {
 	Expires  int64  `json:"x"`
 }
 
-func (a *auth) login(w http.ResponseWriter, r *http.Request) {
+func (a *auth) notConfigured(w http.ResponseWriter, r *http.Request) bool {
 	if a.oauth == nil {
-		http.Error(w, "Sign-in is not configured on this server.", http.StatusServiceUnavailable)
+		a.pages.error(w, r, http.StatusServiceUnavailable, "Sign-in is off", "Sign-in is not configured on this server. The samples still work.")
+		return true
+	}
+	return false
+}
+
+func (a *auth) login(w http.ResponseWriter, r *http.Request) {
+	if a.notConfigured(w, r) {
 		return
 	}
 	ls := loginState{State: rand.Text(), Nonce: rand.Text(), Verifier: oauth2.GenerateVerifier(),
@@ -110,24 +118,23 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
-	if a.oauth == nil {
-		http.Error(w, "Sign-in is not configured on this server.", http.StatusServiceUnavailable)
+	if a.notConfigured(w, r) {
 		return
 	}
 	var ls loginState
 	c, err := r.Cookie(loginCookie)
 	clearCookie(w, loginCookie) // one callback per sign-in attempt
 	if err != nil || a.sealer.open(loginCookie, c.Value, &ls) != nil || time.Now().Unix() > ls.Expires {
-		a.reject(w, "Sign-in expired or was started in another browser. Start again from the first page.", "no valid login cookie")
+		a.reject(w, r, "Sign-in expired or was started in another browser. Start again from the first page.", "no valid login cookie")
 		return
 	}
 	q := r.URL.Query()
 	if q.Get("error") != "" {
-		a.reject(w, "Sign-in was cancelled.", "provider returned an error")
+		a.reject(w, r, "Sign-in was cancelled.", "provider returned an error")
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(q.Get("state")), []byte(ls.State)) != 1 {
-		a.reject(w, "Sign-in could not be verified. Start again from the first page.", "state mismatch")
+		a.reject(w, r, "Sign-in could not be verified. Start again from the first page.", "state mismatch")
 		return
 	}
 
@@ -135,22 +142,22 @@ func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	tok, err := a.oauth.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(ls.Verifier))
 	if err != nil {
-		a.reject(w, "Sign-in could not be verified. Start again from the first page.", "code exchange failed")
+		a.reject(w, r, "Sign-in could not be verified. Start again from the first page.", "code exchange failed")
 		return
 	}
 	raw, _ := tok.Extra("id_token").(string)
 	idt, err := a.verifier.Verify(ctx, raw)
 	if err != nil {
-		a.reject(w, "Sign-in could not be verified. Start again from the first page.", "ID token rejected")
+		a.reject(w, r, "Sign-in could not be verified. Start again from the first page.", "ID token rejected")
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(idt.Nonce), []byte(ls.Nonce)) != 1 {
-		a.reject(w, "Sign-in could not be verified. Start again from the first page.", "nonce mismatch")
+		a.reject(w, r, "Sign-in could not be verified. Start again from the first page.", "nonce mismatch")
 		return
 	}
 	var claims struct{ Email, Name string }
 	if err := idt.Claims(&claims); err != nil {
-		a.reject(w, "Sign-in could not be verified. Start again from the first page.", "unreadable claims")
+		a.reject(w, r, "Sign-in could not be verified. Start again from the first page.", "unreadable claims")
 		return
 	}
 
@@ -168,9 +175,10 @@ func (a *auth) callback(w http.ResponseWriter, r *http.Request) {
 }
 
 // reject logs why, never the token, code or cookie (WS10).
-func (a *auth) reject(w http.ResponseWriter, msg, reason string) {
+func (a *auth) reject(w http.ResponseWriter, r *http.Request, msg, reason string) {
 	a.log.Warn("sign-in rejected", "reason", reason)
-	http.Error(w, msg, http.StatusBadRequest)
+	a.pages.renderStatus(w, r, http.StatusBadRequest, "error.html", errorPage{
+		Status: http.StatusBadRequest, Title: "Sign-in failed", Message: msg, SignIn: true})
 }
 
 // userID is an HMAC of Google's subject: stable per user, but it cannot be reversed or linked to

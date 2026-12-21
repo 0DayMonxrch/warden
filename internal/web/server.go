@@ -94,6 +94,15 @@ func New(ctx context.Context, cfg Config, engine *trivy.Engine, log *slog.Logger
 	mux.HandleFunc("GET /auth/google/callback", auth.callback)
 	mux.HandleFunc("POST /auth/logout", logout)
 	mux.HandleFunc("GET /v1/me", requireUser(me))
+	auth.pages = p
+
+	sc := newScanner(engine, log)
+	mux.HandleFunc("POST /v1/scans", requireUser(sc.apiScan))
+	mux.HandleFunc("GET /scan", p.requireUser(sc.form(p)))
+	mux.HandleFunc("POST /scan", p.requireUser(sc.submit(p)))
+
+	mux.HandleFunc("/v1/", apiNotFound)
+	mux.HandleFunc("/", p.notFound)
 
 	// CSRF (WS5): state-changing requests must come from this site. Behind Cloudflare the Host
 	// header is the function URL's, so the public origin is trusted explicitly; browsers that
@@ -102,6 +111,13 @@ func New(ctx context.Context, cfg Config, engine *trivy.Engine, log *slog.Logger
 	if err := cop.AddTrustedOrigin(strings.TrimSuffix(cfg.PublicURL, "/")); err != nil {
 		return nil, err
 	}
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/") {
+			writeError(w, http.StatusForbidden, "cross_origin", "Cross-site requests are not allowed.")
+			return
+		}
+		p.error(w, r, http.StatusForbidden, "Request blocked", "This form was sent from another site. Go back to Warden and try again.")
+	}))
 	var h http.Handler = cop.Handler(auth.sessions(mux))
 	if !cfg.Dev {
 		h = requireOrigin(h, cfg.OriginSecret, log)

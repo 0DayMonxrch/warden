@@ -6,10 +6,15 @@
     <h1 class="display">Find the container escape before it ships</h1>
     <p class="lede">Warden reads Dockerfiles, Compose files and Kubernetes manifests, and marks the lines that hand an attacker the host. Open a sample to see a real report. No account needed.</p>
     <div class="actions">
+      {{if .User}}
+      <a class="button primary large" href="/scan">Scan a file</a>
+      <a class="button secondary large" href="/demo">Try our samples!</a>
+      {{else}}
       <a class="button primary large" href="/demo">Try our samples!</a>
-      {{if not .User}}<a class="button secondary large" href="/auth/google/login">Sign in with Google</a>{{end}}
+      <a class="button secondary large" href="/auth/google/login">Sign in with Google</a>
+      {{end}}
     </div>
-    {{with .User}}<p class="fine">Signed in as {{.Name}}. Scanning your own files is coming next.</p>{{else}}<p class="fine">Sign in to scan your own file.</p>{{end}}
+    {{with .User}}<p class="fine">Signed in as {{.Name}}.</p>{{else}}<p class="fine">Sign in to scan your own file.</p>{{end}}
   </div>
   {{with .Data.Hero}}{{$f := .Finding}}{{$id := .Sample.ID}}
   <figure class="sheet hero-sheet">
