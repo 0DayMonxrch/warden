@@ -11,6 +11,10 @@ A static security scanner for **Dockerfiles**, **Docker Compose** files and **Ku
 - **Offline by default:** a verified copy of the rules is built into the binary.
 - **Fast:** about 34 ms for a Dockerfile or Kubernetes manifest and 4 ms for a Compose file.
 
+## Try it online
+
+**https://warden.dibyadipan.me**: open a sample report without an account, or sign in with Google to scan your own file (up to 2 MB). Files are scanned in memory and never stored. The web app runs the same parsers and rules as the CLI, on AWS Lambda behind Cloudflare.
+
 ## Quick start
 
 Requires Go 1.27.1 or newer.
@@ -124,5 +128,6 @@ Every pull request must pass the tests with the race detector, `gofmt`, `go vet`
 - Compose `extends`, `include` and override files are not followed.
 - Folder scans cover Kubernetes manifests only. JSON files and symbolic links are skipped, and the report lists every skipped file. A file with broken YAML, such as a Helm template, fails the scan.
 - Helm and Kustomize are not supported.
+- The web app scans one file at a time and refuses files over 2 MB, over 10,000 lines, or Dockerfiles with over 1,000 instructions. Use the CLI for larger inputs and folders.
 - Every capability added in a Kubernetes manifest is reported as MEDIUM, from `NET_BIND_SERVICE` to `ALL`. Only `SYS_ADMIN`, by that exact name, is HIGH and fails the default CI gate.
 - RULE-008 sees only the scanned files. Bindings to roles defined elsewhere are listed in the report but do not fail the CI gate. Bindings to groups such as `system:serviceaccounts` are not followed, and a missing namespace counts as `default`.
