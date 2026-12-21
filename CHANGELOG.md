@@ -1,13 +1,17 @@
 # Changelog
 
-## Unreleased
+## v0.2.0 - 2026-12-21
 
 ### Added
 
+- Web app at https://warden.dibyadipan.me: sample reports without an account, and Google sign-in to scan your own Dockerfile, Compose file or Kubernetes manifest. Files are scanned in memory and never stored; reports are not kept.
+- `POST /v1/scans` and `GET /v1/me` JSON API for signed-in users, with one error schema.
+- Deploys to AWS Lambda behind a Cloudflare Worker from GitHub Actions with OIDC, and rolls back if the health check fails.
 - Dockerfiles that use `ENV --unset` or `LABEL --unset` are scanned instead of rejected (BuildKit 0.35.2).
 
 ### Changed
 
+- A file read as a Dockerfile must be one: every instruction must be known, and FROM must come first (only ARG may precede it). Plain text forced to `--type dockerfile` now exits 2 instead of reporting findings.
 - Errors, such as an unreadable file or an unknown flag, now exit with code 2. Exit code 1 means only that the CI gate found something. Pipelines that check for exactly 1 on errors must be updated.
 
 ### Fixed
