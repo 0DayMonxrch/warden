@@ -28,7 +28,7 @@
     <p class="or"><span>or</span></p>
     <label class="field">
       <span class="field-label">Paste its contents</span>
-      <textarea name="content" rows="14" spellcheck="false" autocomplete="off" placeholder="FROM alpine:3.21">{{.Data.Content}}</textarea>
+      <textarea name="content" rows="14" spellcheck="false" autocomplete="off" placeholder="FROM alpine:3.21">{{visible .Data.Content}}</textarea>
     </label>
     <button class="button primary large" type="submit">Scan file</button>
   </form>

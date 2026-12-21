@@ -14,14 +14,14 @@
       <a class="button secondary large" href="/auth/google/login">Sign in with Google</a>
       {{end}}
     </div>
-    {{with .User}}<p class="fine">Signed in as {{.Name}}.</p>{{else}}<p class="fine">Sign in to scan your own file.</p>{{end}}
+    {{with .User}}<p class="fine">Signed in as {{visible .Name}}.</p>{{else}}<p class="fine">Sign in to scan your own file.</p>{{end}}
   </div>
   {{with .Data.Hero}}{{$f := .Finding}}{{$id := .Sample.ID}}
   <figure class="sheet hero-sheet">
     <figcaption class="sheet-head"><span class="filename">{{.Sample.File}}</span><span class="fine">Line {{$f.Line}}</span></figcaption>
-    <ol class="source">{{range .Lines}}<li{{if eq .N $f.Line}} class="flagged"{{end}}><span class="ln">{{.N}}</span><code>{{.Text}}</code></li>{{if eq .N $f.Line}}
+    <ol class="source">{{range .Lines}}<li{{if eq .N $f.Line}} class="flagged"{{end}}><span class="ln">{{.N}}</span><code>{{visible .Text}}</code></li>{{if eq .N $f.Line}}
       <li class="tag-row"><div class="hero-tag">
-        <div class="tag-head"><span class="placard sev-{{$f.Severity}}">{{sentence $f.Severity}}</span><span class="rule-id">{{$f.RuleID}}</span></div>
+        <div class="tag-head"><span class="placard sev-{{$f.Severity}}">{{sentence $f.Severity}}</span><span class="rule-id">{{$f.RuleID}}</span><span class="rule-source">{{ruleSource $f.RuleID}}</span></div>
         <p class="tag-title">{{$f.Message}}</p>
         <a class="button secondary small" href="/demo/{{$id}}">See the full report</a>
       </div></li>{{end}}{{end}}</ol>

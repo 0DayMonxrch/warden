@@ -18,7 +18,7 @@
     <a class="button ghost" href="{{repoURL}}">GitHub</a>
     {{with .User}}
     <form class="signout" method="post" action="/auth/logout">
-      <span class="who" title="{{.Email}}">{{.Name}}</span>
+      <span class="who" title="{{visible .Email}}">{{visible .Name}}</span>
       <button class="button ghost" type="submit">Sign out</button>
     </form>
     {{end}}

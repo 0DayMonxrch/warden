@@ -13,16 +13,16 @@
     {{end}}
   </div>
   {{with .Unresolved}}
-  <div class="unresolved"><p>Roles that could not be checked:</p><ul>{{range .}}<li>{{.Message}} ({{.File}}:{{.Line}})</li>{{end}}</ul></div>
+  <div class="unresolved"><p>Roles that could not be checked:</p><ul>{{range .}}<li>{{visible .Message}} ({{visible .File}}:{{.Line}})</li>{{end}}</ul></div>
   {{end}}
   {{if .Findings}}
   <ol class="slides" data-slides tabindex="0" aria-label="Findings">
     {{range .Findings}}
     <li class="slide" data-line="{{.Line}}">
-      <div class="tag-head"><span class="placard sev-{{.Severity}}">{{sentence .Severity}}</span><span class="rule-id">{{.RuleID}}</span></div>
+      <div class="tag-head"><span class="placard sev-{{.Severity}}">{{sentence .Severity}}</span><span class="rule-id">{{.RuleID}}</span><span class="rule-source">{{ruleSource .RuleID}}</span></div>
       <h3>{{.RuleName}}</h3>
-      <p class="message">{{.Message}}</p>
-      {{with .Related}}<ol class="path">{{range .}}<li>{{.Message}} <span class="fine">({{.File}}:{{.Line}})</span></li>{{end}}</ol>{{end}}
+      <p class="message">{{visible .Message}}</p>
+      {{with .Related}}<ol class="path">{{range .}}<li>{{visible .Message}} <span class="fine">({{visible .File}}:{{.Line}})</span></li>{{end}}</ol>{{end}}
       {{with .AttackVector}}<h4>How it is exploited</h4><p>{{.}}</p>{{end}}
       <h4>How to fix</h4>
       <p>{{.Mitigation}}</p>
@@ -33,6 +33,5 @@
   {{else}}
   <div class="clean"><h3>No misconfigurations found</h3><p>Every rule passed for this file.</p></div>
   {{end}}
-  {{with .Ruleset}}<p class="fine ruleset">Imported rules: {{.}}</p>{{end}}
 </div>
 {{end}}

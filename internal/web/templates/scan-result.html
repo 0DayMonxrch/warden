@@ -1,9 +1,9 @@
-{{define "title"}}Report for {{.Data.Result.File}}: Warden{{end}}
+{{define "title"}}Report for {{visible .Data.Result.File}}: Warden{{end}}
 {{define "pageclass"}}page wide{{end}}
 {{define "main"}}
 <header class="sample-head result-head">
   <div>
-    <h1 class="display small">Report for {{.Data.Result.File}}</h1>
+    <h1 class="display small">Report for {{visible .Data.Result.File}}</h1>
     <p>This report is not saved. Your file was scanned in memory and is already gone.</p>
   </div>
   <a class="button primary" href="/scan">Scan another file</a>
