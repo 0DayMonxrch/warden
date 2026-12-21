@@ -1,8 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -36,4 +40,83 @@ func TestReadGoogleClient(t *testing.T) {
 			t.Errorf("%s: got %+v", name, g)
 		}
 	}
+}
+
+type fakeStore map[string]string
+
+func (f fakeStore) GetParameters(_ context.Context, names []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, n := range names {
+		if v, ok := f[n]; ok {
+			out[n] = v
+		}
+	}
+	return out, nil
+}
+
+// Production reads non-secret settings from the environment and secrets from Parameter Store,
+// and refuses to start on anything missing or malformed. Errors never contain a secret value.
+func TestProdConfig(t *testing.T) {
+	key := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
+	env := map[string]string{
+		"WARDEN_PUBLIC_URL":       "https://warden.example",
+		"WARDEN_GOOGLE_CLIENT_ID": "id.apps.googleusercontent.com",
+	}
+	secrets := fakeStore{
+		"/warden/origin-secret":        strings.Repeat("o", 64),
+		"/warden/session-key":          key,
+		"/warden/user-id-key":          key,
+		"/warden/google-client-secret": "GOCSPX-test-secret",
+	}
+	getenv := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+	cfg, err := prodConfig(t.Context(), getenv(env), secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Dev || cfg.PublicURL != env["WARDEN_PUBLIC_URL"] || len(cfg.SessionKey) != 32 ||
+		cfg.Google.ClientSecret != "GOCSPX-test-secret" || cfg.OriginSecret != secrets["/warden/origin-secret"] {
+		t.Errorf("got %+v", cfg)
+	}
+
+	without := func(m map[string]string, k string) map[string]string {
+		out := map[string]string{}
+		for kk, v := range m {
+			if kk != k {
+				out[kk] = v
+			}
+		}
+		return out
+	}
+	for name, tt := range map[string]struct {
+		env     map[string]string
+		secrets fakeStore
+	}{
+		"no public URL":     {without(env, "WARDEN_PUBLIC_URL"), secrets},
+		"no client ID":      {without(env, "WARDEN_GOOGLE_CLIENT_ID"), secrets},
+		"missing parameter": {env, fakeStore(without(secrets, "/warden/session-key"))},
+		"key not base64":    {env, fakeStore(merge(secrets, "/warden/session-key", "not base64!"))},
+		"key too short":     {env, fakeStore(merge(secrets, "/warden/user-id-key", base64.StdEncoding.EncodeToString([]byte("short"))))},
+	} {
+		_, err := prodConfig(t.Context(), getenv(tt.env), tt.secrets)
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+			continue
+		}
+		for _, v := range tt.secrets {
+			if len(v) > 4 && strings.Contains(err.Error(), v) {
+				t.Errorf("%s: error contains a secret value: %v", name, err)
+			}
+		}
+	}
+}
+
+func merge(m map[string]string, k, v string) map[string]string {
+	out := map[string]string{k: v}
+	for kk, vv := range m {
+		if kk != k {
+			out[kk] = vv
+		}
+	}
+	return out
 }

@@ -38,16 +38,27 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Production secrets come from Parameter Store, added with report storage. Until then only
-	// -dev can start.
-	if !*dev {
-		return errors.New("production secrets are read from Parameter Store, which is not built yet; run with -dev")
+	var cfg web.Config
+	var err error
+	if *dev {
+		if cfg, err = devConfig(*publicURL, *googleFile); err != nil {
+			return err
+		}
+		logger.Warn("dev mode: origin check is off, keys are random per start", "sign_in", cfg.Google != nil)
+	} else {
+		// Lambda runs the binary without flags: everything comes from its environment and
+		// Parameter Store.
+		loadCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		store, err := newSSMStore(loadCtx)
+		if err == nil {
+			cfg, err = prodConfig(loadCtx, os.Getenv, store)
+		}
+		cancel()
+		if err != nil {
+			return fmt.Errorf("load configuration: %w", err)
+		}
+		logger.Info("configuration loaded", "public_url", cfg.PublicURL)
 	}
-	cfg, err := devConfig(*publicURL, *googleFile)
-	if err != nil {
-		return err
-	}
-	logger.Warn("dev mode: origin check is off, keys are random per start", "sign_in", cfg.Google != nil)
 	// The embedded rules only: the server never downloads rules (WS15).
 	engine, err := trivy.LoadEmbedded()
 	if err != nil {
