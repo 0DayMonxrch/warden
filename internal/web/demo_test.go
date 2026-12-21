@@ -93,3 +93,11 @@ func TestReportEscapesFileContent(t *testing.T) {
 		t.Errorf("got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+// Each finding says plainly where its rule comes from; the ruleset digest is for the CLI and API.
+func TestReportShowsRuleSource(t *testing.T) {
+	body := get(newTestServer(t, Config{Dev: true}), "/demo/dockerfile-python", "").Body.String()
+	if strings.Contains(body, "sha256:") || !strings.Contains(body, "Warden rule") || !strings.Contains(body, "Trivy rule") {
+		t.Error("rule source not shown plainly")
+	}
+}

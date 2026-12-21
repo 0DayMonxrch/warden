@@ -256,6 +256,7 @@ h1, h2, h3, h4 { line-height: 1.2; }
 }
 .tag-head { display: flex; align-items: center; gap: 0.625rem; }
 .rule-id { font: 600 0.8125rem/1 var(--mono); color: var(--muted); }
+.rule-source { margin-left: auto; font-size: 0.8125rem; color: var(--muted); }
 .tag-title { margin: 0.5rem 0 0.75rem; font-weight: 600; white-space: normal; }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -384,7 +385,6 @@ h1, h2, h3, h4 { line-height: 1.2; }
 .clean { padding: 1.5rem 0.25rem 0.5rem; }
 .clean h3 { margin: 0 0 0.25rem; color: var(--ok); }
 .clean p { margin: 0; color: var(--muted); }
-.ruleset { margin: 1rem 0 0; padding-top: 0.75rem; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
 
 /* Scan form */
 

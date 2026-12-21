@@ -25,8 +25,10 @@ type pages struct {
 
 func newPages(fsys fs.FS, a *assets, log *slog.Logger) (*pages, error) {
 	base, err := template.New("base.html").Funcs(template.FuncMap{
-		"asset":   a.path,
-		"repoURL": func() string { return RepoURL },
+		"asset":      a.path,
+		"repoURL":    func() string { return RepoURL },
+		"ruleSource": ruleSource,
+		"visible":    visible,
 		"sentence": func(v any) string { // "HIGH" -> "High": no all-caps labels
 			s := strings.ToLower(fmt.Sprint(v))
 			if s == "" {
@@ -113,3 +115,24 @@ func (p *pages) requireUser(next http.HandlerFunc) http.HandlerFunc {
 func (p *pages) notFound(w http.ResponseWriter, r *http.Request) {
 	p.error(w, r, http.StatusNotFound, "Page not found", "This address does not exist on Warden.")
 }
+
+// ruleSource names where a rule comes from, for people: Warden's own rules have IDs RULE-nnn,
+// all others are imported from Trivy's trivy-checks.
+func ruleSource(id string) string {
+	if strings.HasPrefix(id, "RULE-") {
+		return "Warden rule"
+	}
+	return "Trivy rule"
+}
+
+// bidiControls reorder how text displays without changing what it is ("Trojan Source",
+// CVE-2021-42574): a line can look harmless and be something else.
+var bidiControls = strings.NewReplacer(
+	"\u061c", "⟨U+061C⟩", "\u200e", "⟨U+200E⟩", "\u200f", "⟨U+200F⟩",
+	"\u202a", "⟨U+202A⟩", "\u202b", "⟨U+202B⟩", "\u202c", "⟨U+202C⟩", "\u202d", "⟨U+202D⟩", "\u202e", "⟨U+202E⟩",
+	"\u2066", "⟨U+2066⟩", "\u2067", "⟨U+2067⟩", "\u2068", "⟨U+2068⟩", "\u2069", "⟨U+2069⟩",
+)
+
+// visible shows bidirectional control characters in scanned text as visible markers, so the
+// page shows what the file contains. html/template still escapes the result.
+func visible(s string) string { return bidiControls.Replace(s) }
