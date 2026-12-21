@@ -132,3 +132,24 @@ func TestIndexPage(t *testing.T) {
 		t.Errorf("unhashed asset: got %d", got)
 	}
 }
+
+// The stylesheet must point at the hashed font, or browsers keep a stale font for a year.
+func TestAssetsRewriteCSSURLs(t *testing.T) {
+	a, err := newAssets(staticFS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	font, err := a.path("stencil.woff2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css, _ := a.path("app.css")
+	h := newTestServer(t, Config{Dev: true})
+	body := get(h, css, "").Body.String()
+	if !strings.Contains(body, `url("`+font+`")`) || strings.Contains(body, `url("stencil.woff2")`) {
+		t.Errorf("stylesheet does not reference %s", font)
+	}
+	if got := get(h, font, "").Header().Get("Content-Type"); got != "font/woff2" {
+		t.Errorf("font content type %q", got)
+	}
+}

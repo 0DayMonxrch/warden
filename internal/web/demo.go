@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/0DayMonxrch/warden/pkg/report"
+	"github.com/0DayMonxrch/warden/pkg/rules"
 	"github.com/0DayMonxrch/warden/pkg/scan"
 	"github.com/0DayMonxrch/warden/pkg/trivy"
 )
@@ -21,17 +22,17 @@ var samplesFS embed.FS
 
 // sample is one demo file. Visitors choose it by ID from this fixed list, never by path.
 type sample struct {
-	ID, Title, File, About string
+	ID, Kind, Title, File, About string
 }
 
 var demoSamples = []sample{
-	{"dockerfile-python", "Python service Dockerfile", "Dockerfile.python-careless",
+	{"dockerfile-python", "Dockerfile", "Python service", "Dockerfile.python-careless",
 		"A typical service image: it runs as root and pipes a script from the internet into a shell."},
-	{"compose-web-stack", "Web stack Compose file", "compose.web-stack.yml",
+	{"compose-web-stack", "Compose", "Web stack", "compose.web-stack.yml",
 		"A web app with a database and a monitoring agent that mounts the Docker socket."},
-	{"k8s-node-agent", "Kubernetes node agent", "k8s.node-agent.yml",
+	{"k8s-node-agent", "Kubernetes", "Node agent", "k8s.node-agent.yml",
 		"A DaemonSet with host access: privileged containers and host paths give a way out to the node."},
-	{"k8s-secure-web", "Hardened Kubernetes Deployment", "k8s.secure-web.yml",
+	{"k8s-secure-web", "Kubernetes", "Hardened Deployment", "k8s.secure-web.yml",
 		"A Deployment that follows the rules, to show what a clean report looks like."},
 }
 
@@ -39,8 +40,17 @@ var demoSamples = []sample{
 const scanTimeout = 20 * time.Second
 
 type line struct {
-	N    int
-	Text string
+	N       int
+	Text    string
+	Flagged bool // a finding points at this line
+	Note    bool // a "# want:" annotation the CLI tests read
+}
+
+// excerpt is the landing page's hero: a few lines of a sample around its worst finding.
+type excerpt struct {
+	Sample  *demoSample
+	Lines   []line
+	Finding rules.Finding
 }
 
 type demoSample struct {
@@ -54,6 +64,12 @@ type demoSample struct {
 type demo struct {
 	order []*demoSample
 	byID  map[string]*demoSample
+	hero  *excerpt
+}
+
+type indexPage struct {
+	Hero    *excerpt
+	Samples []*demoSample
 }
 
 type demoPage struct {
@@ -75,13 +91,46 @@ func newDemo(engine *trivy.Engine) (*demo, error) {
 			return nil, fmt.Errorf("demo sample %s: %w", s.ID, err)
 		}
 		ds := &demoSample{sample: s, Report: rep}
+		flagged := map[int]bool{}
+		for _, f := range rep.Findings {
+			flagged[f.Line] = true
+		}
 		for i, text := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
-			ds.Lines = append(ds.Lines, line{N: i + 1, Text: text})
+			ds.Lines = append(ds.Lines, line{N: i + 1, Text: text, Flagged: flagged[i+1],
+				Note: strings.HasPrefix(text, "# want")})
 		}
 		d.order = append(d.order, ds)
 		d.byID[s.ID] = ds
 	}
+	d.hero = newExcerpt(d.order[0])
 	return d, nil
+}
+
+// newExcerpt picks the most severe finding that has a line, with up to two lines either side.
+func newExcerpt(s *demoSample) *excerpt {
+	var best *rules.Finding
+	for i, f := range s.Report.Findings {
+		if f.Line > 0 && (best == nil || f.Severity.Level() > best.Severity.Level()) {
+			best = &s.Report.Findings[i]
+		}
+	}
+	if best == nil {
+		return nil
+	}
+	from, to := max(best.Line-3, 0), min(best.Line+2, len(s.Lines))
+	e := &excerpt{Sample: s, Finding: *best}
+	for _, l := range s.Lines[from:to] {
+		if !l.Note { // test annotations mean nothing to a visitor
+			e.Lines = append(e.Lines, l)
+		}
+	}
+	return e
+}
+
+func (d *demo) index(p *pages) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		p.render(w, "index.html", indexPage{Hero: d.hero, Samples: d.order})
+	}
 }
 
 func scanSample(ctx context.Context, name string, data []byte, engine *trivy.Engine) (*report.Report, error) {

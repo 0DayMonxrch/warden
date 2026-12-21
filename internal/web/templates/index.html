@@ -1,12 +1,50 @@
-{{define "title"}}Warden: container security scanner{{end}}
+{{define "title"}}Warden: find container escapes before they ship{{end}}
+{{define "pageclass"}}page landing{{end}}
 {{define "main"}}
 <section class="hero">
-  <h1>Find container misconfigurations before they ship</h1>
-  <p>Warden checks Dockerfiles, Docker Compose files and Kubernetes manifests for container-escape and privilege-escalation risks.</p>
-  <p class="actions">
-    <a class="button primary" href="/demo">Try our samples!</a>
-    <a class="button" href="/auth/google/login">Sign in with Google</a>
-  </p>
-  <p class="note">Samples need no account. Sign in to scan your own file.</p>
+  <div class="hero-copy">
+    <h1 class="display">Find the container escape before it ships</h1>
+    <p class="lede">Warden reads Dockerfiles, Compose files and Kubernetes manifests, and marks the lines that hand an attacker the host. Open a sample to see a real report. No account needed.</p>
+    <div class="actions">
+      <a class="button primary large" href="/demo">Try our samples!</a>
+      <a class="button secondary large" href="/auth/google/login">Sign in with Google</a>
+    </div>
+    <p class="fine">Sign in to scan your own file.</p>
+  </div>
+  {{with .Hero}}{{$f := .Finding}}{{$id := .Sample.ID}}
+  <figure class="sheet hero-sheet">
+    <figcaption class="sheet-head"><span class="filename">{{.Sample.File}}</span><span class="fine">Line {{$f.Line}}</span></figcaption>
+    <ol class="source">{{range .Lines}}<li{{if eq .N $f.Line}} class="flagged"{{end}}><span class="ln">{{.N}}</span><code>{{.Text}}</code></li>{{if eq .N $f.Line}}
+      <li class="tag-row"><div class="hero-tag">
+        <div class="tag-head"><span class="placard sev-{{$f.Severity}}">{{sentence $f.Severity}}</span><span class="rule-id">{{$f.RuleID}}</span></div>
+        <p class="tag-title">{{$f.Message}}</p>
+        <a class="button secondary small" href="/demo/{{$id}}">See the full report</a>
+      </div></li>{{end}}{{end}}</ol>
+  </figure>
+  {{end}}
+</section>
+
+<section class="band">
+  <h2>Pick a sample</h2>
+  <ul class="sample-list">
+    {{range .Samples}}
+    <li><a class="sample-row" href="/demo/{{.ID}}">
+      <span class="kind">{{.Kind}}</span>
+      <span class="sample-text"><span class="sample-name">{{.Title}}</span><span class="sample-about">{{.About}}</span></span>
+      <span class="counts">{{template "counts" .Report.Summary}}</span>
+      <span class="button secondary small">Open report</span>
+    </a></li>
+    {{end}}
+  </ul>
+</section>
+
+<section class="band cli">
+  <div class="cli-copy">
+    <h2>Gate your pipeline with the CLI</h2>
+    <p>The same rules run offline in CI. Warden exits with 1 when it finds anything at or above your threshold, and with 2 when the scan cannot run.</p>
+    <a class="button secondary" href="{{repoURL}}">Build the CLI from GitHub</a>
+  </div>
+  <pre class="terminal"><code>warden scan Dockerfile
+warden scan --ci --severity-threshold HIGH k8s/</code></pre>
 </section>
 {{end}}

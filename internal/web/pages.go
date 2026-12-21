@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"strings"
 )
 
 //go:embed templates
@@ -26,6 +27,13 @@ func newPages(fsys fs.FS, a *assets, log *slog.Logger) (*pages, error) {
 	base, err := template.New("base.html").Funcs(template.FuncMap{
 		"asset":   a.path,
 		"repoURL": func() string { return RepoURL },
+		"sentence": func(v any) string { // "HIGH" -> "High": no all-caps labels
+			s := strings.ToLower(fmt.Sprint(v))
+			if s == "" {
+				return s
+			}
+			return strings.ToUpper(s[:1]) + s[1:]
+		},
 	}).ParseFS(fsys, "templates/base.html", "templates/partials/*.html")
 	if err != nil {
 		return nil, err
@@ -65,8 +73,4 @@ func (p *pages) render(w http.ResponseWriter, name string, data any) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = buf.WriteTo(w)
-}
-
-func (p *pages) handler(name string) http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) { p.render(w, name, nil) }
 }

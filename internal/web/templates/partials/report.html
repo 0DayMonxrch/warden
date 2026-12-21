@@ -1,28 +1,38 @@
+{{define "counts"}}{{if .Critical}}<span class="placard sev-CRITICAL">{{.Critical}} critical</span>{{end}}{{if .High}}<span class="placard sev-HIGH">{{.High}} high</span>{{end}}{{if .Medium}}<span class="placard sev-MEDIUM">{{.Medium}} medium</span>{{end}}{{if .Low}}<span class="placard sev-LOW">{{.Low}} low</span>{{end}}{{if not .Total}}<span class="placard sev-CLEAN">Clean</span>{{end}}{{end}}
+
 {{define "report"}}
-<div class="report">
-  <p class="summary">
-    {{.Summary.Total}} findings:
-    <span class="sev sev-CRITICAL">{{.Summary.Critical}} critical</span>
-    <span class="sev sev-HIGH">{{.Summary.High}} high</span>
-    <span class="sev sev-MEDIUM">{{.Summary.Medium}} medium</span>
-    <span class="sev sev-LOW">{{.Summary.Low}} low</span>
-  </p>
+<div class="report" data-carousel>
+  <div class="report-head">
+    <div class="counts">{{template "counts" .Summary}}</div>
+    {{if .Findings}}
+    <div class="pager">
+      <button class="button secondary icon" type="button" data-prev hidden aria-label="Previous finding"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="M12.5 4 6.5 10l6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+      <span class="pager-count" data-count aria-live="polite">{{len .Findings}} findings</span>
+      <button class="button secondary icon" type="button" data-next hidden aria-label="Next finding"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><path d="m7.5 4 6 6-6 6" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+    </div>
+    {{end}}
+  </div>
   {{with .Unresolved}}
-  <div class="unresolved"><h3>Roles that could not be checked</h3><ul>
-    {{range .}}<li>{{.Message}} ({{.File}}:{{.Line}})</li>{{end}}
-  </ul></div>
+  <div class="unresolved"><p>Roles that could not be checked:</p><ul>{{range .}}<li>{{.Message}} ({{.File}}:{{.Line}})</li>{{end}}</ul></div>
   {{end}}
-  {{range .Findings}}
-  <article class="finding">
-    <h3><span class="sev sev-{{.Severity}}">{{.Severity}}</span> {{.RuleID}}: {{.RuleName}}</h3>
-    <p>{{if .Line}}<a href="#L{{.Line}}">Line {{.Line}}{{if gt .EndLine .Line}}–{{.EndLine}}{{end}}</a>: {{end}}{{.Message}}</p>
-    {{with .Related}}<ol class="path">{{range .}}<li>{{.Message}} ({{.File}}:{{.Line}})</li>{{end}}</ol>{{end}}
-    {{with .AttackVector}}<p><strong>Attack:</strong> {{.}}</p>{{end}}
-    <p><strong>Fix:</strong> {{.Mitigation}}</p>
-  </article>
+  {{if .Findings}}
+  <ol class="slides" data-slides tabindex="0" aria-label="Findings">
+    {{range .Findings}}
+    <li class="slide" data-line="{{.Line}}">
+      <div class="tag-head"><span class="placard sev-{{.Severity}}">{{sentence .Severity}}</span><span class="rule-id">{{.RuleID}}</span></div>
+      <h3>{{.RuleName}}</h3>
+      <p class="message">{{.Message}}</p>
+      {{with .Related}}<ol class="path">{{range .}}<li>{{.Message}} <span class="fine">({{.File}}:{{.Line}})</span></li>{{end}}</ol>{{end}}
+      {{with .AttackVector}}<h4>How it is exploited</h4><p>{{.}}</p>{{end}}
+      <h4>How to fix</h4>
+      <p>{{.Mitigation}}</p>
+      {{if .Line}}<a class="button secondary small" href="#L{{.Line}}" data-goto-line="{{.Line}}">Show line {{.Line}}{{if gt .EndLine .Line}}–{{.EndLine}}{{end}}</a>{{else}}<p class="fine">Applies to the whole file.</p>{{end}}
+    </li>
+    {{end}}
+  </ol>
   {{else}}
-  <p class="clean">No misconfigurations found.</p>
+  <div class="clean"><h3>No misconfigurations found</h3><p>Every rule passed for this file.</p></div>
   {{end}}
-  {{with .Ruleset}}<p class="note">Imported rules: {{.}}</p>{{end}}
+  {{with .Ruleset}}<p class="fine ruleset">Imported rules: {{.}}</p>{{end}}
 </div>
 {{end}}

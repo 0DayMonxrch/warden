@@ -49,7 +49,7 @@ func New(cfg Config, engine *trivy.Engine, log *slog.Logger) (http.Handler, erro
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", p.handler("index.html"))
+	mux.HandleFunc("GET /{$}", d.index(p))
 	mux.HandleFunc("GET /demo", d.handler(p))
 	mux.HandleFunc("GET /demo/{sample}", d.handler(p))
 	mux.HandleFunc("GET /healthz", healthz)

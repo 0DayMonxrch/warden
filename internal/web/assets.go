@@ -1,16 +1,25 @@
 package web
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"fmt"
 	"io/fs"
-	"mime"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 )
+
+// contentTypes lists every asset type served. A fixed list, because the Lambda base image has
+// no system MIME table, and an unlisted type fails startup instead of being served untyped.
+var contentTypes = map[string]string{
+	".css":   "text/css; charset=utf-8",
+	".js":    "text/javascript; charset=utf-8",
+	".woff2": "font/woff2",
+}
 
 //go:embed static
 var staticFS embed.FS
@@ -33,6 +42,10 @@ func newAssets(fsys fs.FS) (*assets, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Stylesheets go last: they refer to the other assets, whose hashed names must be known.
+	slices.SortStableFunc(entries, func(x, y fs.DirEntry) int {
+		return boolCmp(path.Ext(x.Name()) == ".css", path.Ext(y.Name()) == ".css")
+	})
 	a := &assets{files: map[string]asset{}, paths: map[string]string{}}
 	for _, e := range entries {
 		if e.IsDir() {
@@ -44,9 +57,14 @@ func newAssets(fsys fs.FS) (*assets, error) {
 			return nil, err
 		}
 		ext := path.Ext(name)
-		contentType := mime.TypeByExtension(ext)
-		if contentType == "" {
+		contentType, ok := contentTypes[ext]
+		if !ok {
 			return nil, fmt.Errorf("asset %s: unknown content type", name)
+		}
+		if ext == ".css" {
+			for orig, hashed := range a.paths {
+				data = bytes.ReplaceAll(data, []byte(`url("`+orig+`")`), []byte(`url("`+hashed+`")`))
+			}
 		}
 		sum := sha256.Sum256(data)
 		hashed := strings.TrimSuffix(name, ext) + "." + hex.EncodeToString(sum[:6]) + ext
@@ -54,6 +72,17 @@ func newAssets(fsys fs.FS) (*assets, error) {
 		a.paths[name] = "/static/" + hashed
 	}
 	return a, nil
+}
+
+func boolCmp(x, y bool) int {
+	switch {
+	case x == y:
+		return 0
+	case x:
+		return 1
+	default:
+		return -1
+	}
 }
 
 // path is the template function "asset". An unknown name fails the page instead of linking nothing.

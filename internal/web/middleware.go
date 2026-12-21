@@ -33,7 +33,7 @@ func requireOrigin(next http.Handler, secret string, log *slog.Logger) http.Hand
 
 // csp allows only same-origin scripts, styles and images, and no inline code, so text from a
 // scanned file cannot run even if it escaped html/template (WS4).
-const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; " +
+const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
 	"connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
 
 // securityHeaders sets headers on every response, rejected ones included. Pages are not cached;

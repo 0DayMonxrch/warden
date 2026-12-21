@@ -1,16 +1,18 @@
-{{define "title"}}{{.Current.Title}}: Warden demo{{end}}
+{{define "title"}}{{.Current.Title}}: Warden sample report{{end}}
+{{define "pageclass"}}page wide{{end}}
 {{define "main"}}
-<nav class="samples" aria-label="Samples">
-  {{range .Samples}}<a href="/demo/{{.ID}}"{{if eq .ID $.Current.ID}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
+<nav class="segmented" aria-label="Samples">
+  {{range .Samples}}<a class="seg" href="/demo/{{.ID}}"{{if eq .ID $.Current.ID}} aria-current="page"{{end}}><span class="kind">{{.Kind}}</span><span>{{.Title}}</span></a>{{end}}
 </nav>
-<h1>{{.Current.Title}}</h1>
-<p>{{.Current.About}}</p>
+<header class="sample-head">
+  <h1 class="display small">{{.Current.Title}}</h1>
+  <p>{{.Current.About}}</p>
+</header>
 <div class="workspace">
-  <section aria-label="File">
-    <h2>{{.Current.File}}</h2>
-    <ol class="source">{{range .Current.Lines}}<li id="L{{.N}}"><code>{{.Text}}</code></li>{{end}}</ol>
+  <section class="sheet" aria-label="File">
+    <div class="sheet-head"><span class="filename">{{.Current.File}}</span><span class="fine">{{len .Current.Lines}} lines</span></div>
+    <ol class="source scroll" data-source>{{range .Current.Lines}}<li id="L{{.N}}"{{if or .Flagged .Note}} class="{{if .Flagged}}flagged{{end}}{{if .Note}} note{{end}}"{{end}}><a class="ln" href="#L{{.N}}">{{.N}}</a><code>{{.Text}}</code></li>{{end}}</ol>
   </section>
-  <section aria-label="Report">{{template "report" .Current.Report}}</section>
+  <section class="findings" aria-label="Report">{{template "report" .Current.Report}}</section>
 </div>
-<p class="note">Sign in to scan your own file, or <a href="{{repoURL}}">use the CLI</a> to gate CI.</p>
 {{end}}
