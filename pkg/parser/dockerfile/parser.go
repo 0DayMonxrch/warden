@@ -2,22 +2,65 @@ package dockerfile
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 
+	"github.com/moby/buildkit/frontend/dockerfile/command"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
 )
+
+// ErrNotDockerfile reports text that BuildKit's parser reads but docker build would refuse.
+var ErrNotDockerfile = errors.New("not a Dockerfile")
 
 // Parse reads Dockerfile content from an io.Reader, parses it using BuildKit,
 // and constructs a structured ParsedDockerfile representation.
 func Parse(r io.Reader) (*ParsedDockerfile, error) {
 	result, err := parser.Parse(r)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse dockerfile: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrNotDockerfile, err)
 	}
 
+	if err := checkInstructions(result.AST); err != nil {
+		return nil, err
+	}
 	return fromBuildKitResult(result)
+}
+
+// checkInstructions rejects what BuildKit's parser accepts but docker build does not: the parser
+// reads any line as an instruction, so plain text would scan as a Dockerfile and report findings
+// for a file that cannot be built. Every instruction must be known, and the first one that is not
+// ARG must be FROM. Rejected: BuildKit's instructions.Parse, which also refuses labs-only flags
+// such as FROM --reset that RULE-002 must still read.
+func checkInstructions(ast *parser.Node) error {
+	if ast == nil {
+		return ErrNotDockerfile
+	}
+	seenFrom := false
+	for _, n := range ast.Children {
+		name := strings.ToLower(n.Value)
+		if _, ok := command.Commands[name]; !ok {
+			return fmt.Errorf("%w: line %d starts with %q, which is not a Dockerfile instruction", ErrNotDockerfile, n.StartLine, truncate(n.Value, 40))
+		}
+		switch {
+		case name == command.From:
+			seenFrom = true
+		case !seenFrom && name != command.Arg:
+			return fmt.Errorf("%w: line %d has %s before the first FROM", ErrNotDockerfile, n.StartLine, strings.ToUpper(name))
+		}
+	}
+	if !seenFrom {
+		return fmt.Errorf("%w: no FROM instruction", ErrNotDockerfile)
+	}
+	return nil
+}
+
+func truncate(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }
 
 // ParseBytes parses Dockerfile content from raw bytes.
