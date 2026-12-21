@@ -3,10 +3,14 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/0DayMonxrch/warden/pkg/trivy"
 )
@@ -21,19 +25,51 @@ const minSecretLen = 32
 type Config struct {
 	// OriginSecret is the value Cloudflare adds to every request in OriginHeader.
 	OriginSecret string
-	// Dev turns off the origin check, for running locally without Cloudflare.
+	// Dev turns off the origin check and allows running without Google or HTTPS, locally.
 	Dev bool
+	// PublicURL is the origin users see, such as https://warden.dibyadipan.me. The sign-in
+	// redirect URI and the trusted origin for CSRF checks derive from it.
+	PublicURL string
+	// SessionKey (32 bytes) encrypts cookies; UserIDKey (32 bytes or more) derives user IDs.
+	SessionKey, UserIDKey []byte
+	// Google is the sign-in client. Only -dev may leave it nil.
+	Google *GoogleConfig
 }
 
-// New returns the app's handler. Outside dev mode it refuses to start without an origin secret,
-// so a missing parameter cannot leave the function URL open. engine is the compiled imported
-// rules, shared by all requests so they compile once per instance.
-func New(cfg Config, engine *trivy.Engine, log *slog.Logger) (http.Handler, error) {
-	if !cfg.Dev && len(cfg.OriginSecret) < minSecretLen {
-		return nil, fmt.Errorf("origin secret must be at least %d bytes; use -dev to run without Cloudflare", minSecretLen)
+func (cfg Config) validate() error {
+	u, err := url.Parse(cfg.PublicURL)
+	if err != nil || u.Host == "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "https" && u.Scheme != "http") {
+		return fmt.Errorf("public URL %q must be a scheme and host, such as https://warden.example", cfg.PublicURL)
+	}
+	if cfg.Dev {
+		return nil
+	}
+	if len(cfg.OriginSecret) < minSecretLen {
+		return fmt.Errorf("origin secret must be at least %d bytes; use -dev to run without Cloudflare", minSecretLen)
+	}
+	if u.Scheme != "https" {
+		return errors.New("public URL must use https outside -dev: session cookies are Secure")
+	}
+	if cfg.Google == nil {
+		return errors.New("google sign-in must be configured outside -dev")
+	}
+	return nil
+}
+
+// New returns the app's handler. Outside dev mode it refuses to start without an origin secret
+// or sign-in, so a missing parameter cannot leave the function URL open. engine is the compiled
+// imported rules, shared by all requests so they compile once per instance. ctx bounds startup
+// and Google discovery.
+func New(ctx context.Context, cfg Config, engine *trivy.Engine, log *slog.Logger) (http.Handler, error) {
+	if err := cfg.validate(); err != nil {
+		return nil, err
 	}
 	if engine == nil {
 		return nil, fmt.Errorf("imported rules are required")
+	}
+	auth, err := newAuth(ctx, cfg, log)
+	if err != nil {
+		return nil, fmt.Errorf("sign-in: %w", err)
 	}
 	d, err := newDemo(engine)
 	if err != nil {
@@ -54,8 +90,19 @@ func New(cfg Config, engine *trivy.Engine, log *slog.Logger) (http.Handler, erro
 	mux.HandleFunc("GET /demo/{sample}", d.handler(p))
 	mux.HandleFunc("GET /healthz", healthz)
 	mux.Handle("GET /static/{name}", a)
+	mux.HandleFunc("GET /auth/google/login", auth.login)
+	mux.HandleFunc("GET /auth/google/callback", auth.callback)
+	mux.HandleFunc("POST /auth/logout", logout)
+	mux.HandleFunc("GET /v1/me", requireUser(me))
 
-	var h http.Handler = mux
+	// CSRF (WS5): state-changing requests must come from this site. Behind Cloudflare the Host
+	// header is the function URL's, so the public origin is trusted explicitly; browsers that
+	// send Sec-Fetch-Site are checked without it. SameSite=Lax cookies are the second layer.
+	cop := http.NewCrossOriginProtection()
+	if err := cop.AddTrustedOrigin(strings.TrimSuffix(cfg.PublicURL, "/")); err != nil {
+		return nil, err
+	}
+	var h http.Handler = cop.Handler(auth.sessions(mux))
 	if !cfg.Dev {
 		h = requireOrigin(h, cfg.OriginSecret, log)
 	}

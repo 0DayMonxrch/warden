@@ -7,11 +7,11 @@
     <p class="lede">Warden reads Dockerfiles, Compose files and Kubernetes manifests, and marks the lines that hand an attacker the host. Open a sample to see a real report. No account needed.</p>
     <div class="actions">
       <a class="button primary large" href="/demo">Try our samples!</a>
-      <a class="button secondary large" href="/auth/google/login">Sign in with Google</a>
+      {{if not .User}}<a class="button secondary large" href="/auth/google/login">Sign in with Google</a>{{end}}
     </div>
-    <p class="fine">Sign in to scan your own file.</p>
+    {{with .User}}<p class="fine">Signed in as {{.Name}}. Scanning your own files is coming next.</p>{{else}}<p class="fine">Sign in to scan your own file.</p>{{end}}
   </div>
-  {{with .Hero}}{{$f := .Finding}}{{$id := .Sample.ID}}
+  {{with .Data.Hero}}{{$f := .Finding}}{{$id := .Sample.ID}}
   <figure class="sheet hero-sheet">
     <figcaption class="sheet-head"><span class="filename">{{.Sample.File}}</span><span class="fine">Line {{$f.Line}}</span></figcaption>
     <ol class="source">{{range .Lines}}<li{{if eq .N $f.Line}} class="flagged"{{end}}><span class="ln">{{.N}}</span><code>{{.Text}}</code></li>{{if eq .N $f.Line}}
@@ -27,7 +27,7 @@
 <section class="band">
   <h2>Pick a sample</h2>
   <ul class="sample-list">
-    {{range .Samples}}
+    {{range .Data.Samples}}
     <li><a class="sample-row" href="/demo/{{.ID}}">
       <span class="kind">{{.Kind}}</span>
       <span class="sample-text"><span class="sample-name">{{.Title}}</span><span class="sample-about">{{.About}}</span></span>
