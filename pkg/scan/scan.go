@@ -17,6 +17,19 @@ import (
 	"github.com/0DayMonxrch/warden/pkg/trivy"
 )
 
+// ErrUnknownType reports that "auto" found no type for the input.
+var ErrUnknownType = errors.New("unable to detect target type")
+
+// ParseError is input that the parser for Type rejected. Callers that show errors to people,
+// such as the web app, use Type to say what was wrong in their own words.
+type ParseError struct {
+	Type rules.TargetType
+	Err  error
+}
+
+func (e *ParseError) Error() string { return e.Err.Error() }
+func (e *ParseError) Unwrap() error { return e.Err }
+
 // DetectType returns the type requested, or for "auto" the type that name and data suggest.
 func DetectType(name string, data []byte, requested string) (rules.TargetType, error) {
 	req := strings.ToLower(strings.TrimSpace(requested))
@@ -56,7 +69,7 @@ func DetectType(name string, data []byte, requested string) (rules.TargetType, e
 			return rules.TargetCompose, nil
 		}
 
-		return "", fmt.Errorf("unable to detect target type for %q; please specify --type=dockerfile, --type=compose or --type=kubernetes", name)
+		return "", fmt.Errorf("%w for %q; please specify --type=dockerfile, --type=compose or --type=kubernetes", ErrUnknownType, name)
 	default:
 		return "", fmt.Errorf("unsupported type %q: choose 'dockerfile', 'compose', 'kubernetes', or 'auto'", requested)
 	}
@@ -73,21 +86,21 @@ func Parse(name string, data []byte, requested string) (*rules.ScanContext, erro
 	case rules.TargetDockerfile:
 		parsed, err := dockerfile.ParseBytes(data)
 		if err != nil {
-			return nil, fmt.Errorf("dockerfile syntax error: %w", err)
+			return nil, &ParseError{targetType, fmt.Errorf("dockerfile syntax error: %w", err)}
 		}
 		parsed.FilePath = name
 		sc.Dockerfile = parsed
 	case rules.TargetCompose:
 		parsed, err := compose.ParseBytes(data)
 		if err != nil {
-			return nil, fmt.Errorf("compose syntax error: %w", err)
+			return nil, &ParseError{targetType, fmt.Errorf("compose syntax error: %w", err)}
 		}
 		parsed.FilePath = name
 		sc.Compose = parsed
 	case rules.TargetKubernetes:
 		objs, err := kubernetes.ParseBytes(data, name)
 		if err != nil {
-			return nil, fmt.Errorf("cannot read manifest: %w", err)
+			return nil, &ParseError{targetType, fmt.Errorf("cannot read manifest: %w", err)}
 		}
 		sc.Kubernetes = objs
 	default:
