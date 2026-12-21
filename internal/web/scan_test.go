@@ -312,3 +312,75 @@ func TestErrorPages(t *testing.T) {
 		t.Errorf("sign-in failure: %s", cb.Header().Get("Content-Type"))
 	}
 }
+
+// Users get a plain sentence about what is wrong, not the CLI's flags or a parser's trace.
+func TestScanErrorMessagesArePlain(t *testing.T) {
+	b := signedIn(t, slog.New(slog.DiscardHandler))
+	for name, tt := range map[string]struct{ typ, content, want string }{
+		"unknown":    {"", "heloo", "does not look like a Dockerfile, Docker Compose file or Kubernetes manifest"},
+		"dockerfile": {"dockerfile", "hellzzoo", "is not a valid Dockerfile"},
+		"compose":    {"compose", "a: [", "is not a valid Docker Compose file"},
+		"kubernetes": {"kubernetes", "kind: [", "is not a valid Kubernetes manifest"},
+	} {
+		rec := b.do(multipartScan(t, "/v1/scans", map[string]string{"type": tt.typ, "content": tt.content}, "", nil))
+		var body struct {
+			Error struct{ Code, Message string } `json:"error"`
+		}
+		_ = json.NewDecoder(rec.Body).Decode(&body)
+		msg := body.Error.Message
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(msg, tt.want) ||
+			strings.Contains(msg, "--type") || strings.Contains(msg, "yaml:") || strings.Contains(msg, "syntax error") {
+			t.Errorf("%s: got %d %q", name, rec.Code, msg)
+		}
+	}
+}
+
+// Everything an attacker controls is shown as text: file content, the upload's file name,
+// pasted text echoed into the form, and the Google profile name.
+func TestHostileInputIsInert(t *testing.T) {
+	const (
+		img    = `<img src=x onerror=alert(1)>`
+		script = `<script>alert(1)</script>`
+		rlo    = "\u202e" // right-to-left override: "evil\u202elmy.exe" displays as "evilexe.yml"
+	)
+	b := signedIn(t, slog.New(slog.DiscardHandler))
+	file := []byte("FROM alpine\nLABEL a=\"" + script + "\"\nENV B=" + rlo + "x\n")
+	assertInert := func(name, body string, bad ...string) {
+		t.Helper()
+		for _, bad := range append(bad, "<script>", "<img", "</textarea><") {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s: %q reached the page unescaped", name, bad)
+			}
+		}
+	}
+
+	res := b.do(multipartScan(t, "/scan", nil, `"`+img+rlo+`.Dockerfile`, file))
+	if res.Code != http.StatusOK {
+		t.Fatalf("upload: got %d", res.Code)
+	}
+	assertInert("upload result", res.Body.String(), rlo)
+	if !strings.Contains(res.Body.String(), "&lt;img") {
+		t.Error("file name not shown as text")
+	}
+
+	echo := b.do(multipartScan(t, "/scan", map[string]string{"content": "</textarea>" + script}, "", nil))
+	if echo.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("paste: got %d", echo.Code)
+	}
+	assertInert("form echo", echo.Body.String(), rlo)
+
+	api := b.do(multipartScan(t, "/v1/scans", nil, img+rlo+".Dockerfile", file))
+	assertInert("API JSON", api.Body.String()) // JSON escapes <, > and & as \u003c...
+	var rep report.Report
+	_ = json.Unmarshal(api.Body.Bytes(), &rep)
+	if strings.Contains(rep.TargetFile, rlo) {
+		t.Error("format characters kept in the file name")
+	}
+
+	_, cb := signIn(t, func(c map[string]any) { c["name"] = img + script })
+	if cb.Code != http.StatusSeeOther {
+		t.Fatalf("sign-in: got %d", cb.Code)
+	}
+	evil, _ := signIn(t, func(c map[string]any) { c["name"] = img + script; c["email"] = `"` + img })
+	assertInert("profile name", evil.get("/").Body.String(), rlo)
+}

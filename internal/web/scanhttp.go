@@ -14,6 +14,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/0DayMonxrch/warden/pkg/rules"
+	"github.com/0DayMonxrch/warden/pkg/scan"
 )
 
 // maxBodySize leaves room for form fields and multipart framing around a 2 MB file.
@@ -135,7 +138,9 @@ func newScanInput(typ, fileName string, file []byte, pasteName string, content [
 func cleanName(name, fallback string) string {
 	name = path.Base(strings.ReplaceAll(name, `\`, "/"))
 	name = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		// Control characters, and format characters such as the right-to-left override,
+		// which would make "evil\u202elmy.exe" display as "evilexe.yml".
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return -1
 		}
 		return r
@@ -172,7 +177,7 @@ func scanStatus(err error) (status int, code, msg string, retryAfter time.Durati
 		return http.StatusBadRequest, "bad_request", br.msg, 0
 	case errors.As(err, &ie):
 		if ie.code == "unparseable" {
-			return http.StatusUnprocessableEntity, ie.code, "Warden could not read this file: " + ie.err.Error(), 0
+			return http.StatusUnprocessableEntity, ie.code, unparseableMessage(ie.err), 0
 		}
 		msg := ie.err.Error()
 		return http.StatusUnprocessableEntity, ie.code, strings.ToUpper(msg[:1]) + msg[1:] + ".", 0
@@ -180,6 +185,22 @@ func scanStatus(err error) (status int, code, msg string, retryAfter time.Durati
 		return http.StatusUnprocessableEntity, "scan_timeout", "The scan took longer than 20 seconds.", 0
 	default:
 		return http.StatusInternalServerError, "internal", "The scan failed.", 0
+	}
+}
+
+// unparseableMessage says in plain words why a file was refused. Parser messages are written
+// for the CLI (they name flags and YAML internals), so they are not shown here.
+func unparseableMessage(err error) string {
+	var pe *scan.ParseError
+	switch {
+	case errors.As(err, &pe) && pe.Type == rules.TargetDockerfile:
+		return "This is not a valid Dockerfile. Every line must start with an instruction such as FROM or RUN, and FROM must come before the others except ARG."
+	case errors.As(err, &pe) && pe.Type == rules.TargetCompose:
+		return "This is not a valid Docker Compose file. Check that it is valid YAML with a top-level services section."
+	case errors.As(err, &pe) && pe.Type == rules.TargetKubernetes:
+		return "This is not a valid Kubernetes manifest. Check that it is valid YAML and that each object has apiVersion and kind."
+	default: // scan.ErrUnknownType
+		return "This does not look like a Dockerfile, Docker Compose file or Kubernetes manifest. If it is one, choose its file type and scan again."
 	}
 }
 
