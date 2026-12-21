@@ -3,4 +3,5 @@ agy/
 /warden
 bin/
 results/
-*.md
+docs/
+CLAUDE.md
