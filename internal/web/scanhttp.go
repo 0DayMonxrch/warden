@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/0DayMonxrch/warden/pkg/rules"
 	"github.com/0DayMonxrch/warden/pkg/scan"
@@ -148,8 +149,12 @@ func cleanName(name, fallback string) string {
 	if name == "." || name == "/" || name == "" {
 		return fallback
 	}
-	if len(name) > 255 {
-		name = name[:255]
+	if len(name) > 255 { // cut at a character boundary (audit F4)
+		cut := 255
+		for cut > 0 && !utf8.RuneStart(name[cut]) {
+			cut--
+		}
+		name = name[:cut]
 	}
 	return name
 }
@@ -258,6 +263,7 @@ func (s *scanner) submit(p *pages) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		res, in, err := s.scanRequest(w, r)
 		if err == nil {
+			res.Lines = newLines(in.Data, res.Report.Findings, false) // bounded by maxLines
 			p.render(w, r, "scan-result.html", scanResultPage{Result: res})
 			return
 		}

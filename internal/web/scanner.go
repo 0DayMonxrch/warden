@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -21,12 +22,20 @@ const (
 	rateLimit          = 10      // L2: scans per user per window
 	rateWindow         = 10 * time.Minute
 	busyRetryAfter     = 5 * time.Second
+
+	// maxLines bounds work that grows per line, which 2 MB alone does not (audit F1): a file of
+	// blank lines made a 160 MB result page and a 746 MB heap. At the cap the peak is about 83 MB.
+	maxLines = 10_000
+	// maxInstructions bounds imported Dockerfile rules, whose cost grows with the square of the
+	// RUN count (audit F2): 2,000 took 6 s. Real Dockerfiles have tens of instructions.
+	maxInstructions = 1_000
 )
 
 var (
 	errBusy        = errors.New("too many scans are running")
 	errTooLarge    = errors.New("file is larger than 2 MB")
 	errScanTimeout = errors.New("scan took longer than 20 seconds")
+	errScanPanic   = errors.New("scan failed unexpectedly")
 )
 
 // rateLimitedError carries how long until the user's next scan is allowed.
@@ -62,16 +71,19 @@ type scanner struct {
 	limiter *limiter
 	log     *slog.Logger
 	timeout time.Duration
+	scanFn  func(context.Context, scanInput) outcome // scan, replaced in tests
 }
 
 func newScanner(engine *trivy.Engine, log *slog.Logger) *scanner {
-	return &scanner{
+	s := &scanner{
 		engine:  engine,
 		slots:   make(chan struct{}, maxConcurrentScans),
 		limiter: newLimiter(rateLimit, rateWindow),
 		log:     log,
 		timeout: scanTimeout,
 	}
+	s.scanFn = s.scan
+	return s
 }
 
 // acquire takes a scan slot and one of the user's scans, before the body is read, so a refused
@@ -108,7 +120,14 @@ func (s *scanner) run(ctx context.Context, userID string, in scanInput, release 
 	done := make(chan outcome, 1) // buffered: the goroutine never blocks after a timeout
 	go func() {
 		defer release()
-		done <- s.scan(ctx, in)
+		// net/http recovers panics only in the handler's goroutine; without this a parser bug
+		// would end the process (audit F3). The value is not logged: it can quote the file.
+		defer func() {
+			if recover() != nil {
+				done <- outcome{err: errScanPanic}
+			}
+		}()
+		done <- s.scanFn(ctx, in)
 	}()
 
 	var o outcome
@@ -129,9 +148,17 @@ func (s *scanner) run(ctx context.Context, userID string, in scanInput, release 
 }
 
 func (s *scanner) scan(ctx context.Context, in scanInput) outcome {
+	if lineCount(in.Data) > maxLines {
+		return outcome{err: &inputError{code: "too_many_lines",
+			err: errors.New("this file has more than 10,000 lines; scan a smaller file, or use the CLI for large files")}}
+	}
 	sc, err := scan.Parse(in.Name, in.Data, in.Type)
 	if err != nil {
 		return outcome{err: &inputError{code: "unparseable", err: err}}
+	}
+	if sc.Dockerfile != nil && len(sc.Dockerfile.Instructions) > maxInstructions {
+		return outcome{err: &inputError{code: "too_complex",
+			err: errors.New("this Dockerfile has more than 1,000 instructions; scan a smaller file, or use the CLI")}}
 	}
 	rep, err := scan.Run(ctx, sc, s.engine)
 	if err != nil {
@@ -140,7 +167,15 @@ func (s *scanner) scan(ctx context.Context, in scanInput) outcome {
 		}
 		return outcome{err: err}
 	}
-	return outcome{res: &scanResult{File: in.Name, Lines: newLines(in.Data, rep.Findings, false), Report: rep}}
+	return outcome{res: &scanResult{File: in.Name, Report: rep}} // Lines: only the page needs them
+}
+
+func lineCount(data []byte) int {
+	n := bytes.Count(data, []byte("\n"))
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		n++
+	}
+	return n
 }
 
 // reason names an error for the log without its message, which can quote the file.
@@ -151,6 +186,8 @@ func reason(err error) string {
 		return ie.code
 	case errors.Is(err, errScanTimeout):
 		return "timeout"
+	case errors.Is(err, errScanPanic):
+		return "panic"
 	default:
 		return "internal"
 	}
