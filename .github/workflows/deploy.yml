@@ -1,6 +1,6 @@
 name: Deploy
 
-# Deploys main to Lambda after CI passes on it. Infrastructure is created by hand (docs/deploy.md);
+# Deploys main to Lambda after CI passes on it. Infrastructure is created by hand (docs/ARCHITECTURE.md, section 6);
 # this workflow only replaces the code and moves the `live` alias.
 on:
   workflow_run:

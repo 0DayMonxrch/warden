@@ -15,7 +15,7 @@ import (
 	"github.com/0DayMonxrch/warden/pkg/trivy"
 )
 
-// Limits from the design (L1 to L3).
+// Limits L1 to L3 in docs/ARCHITECTURE.md, section 4.
 const (
 	maxFileSize        = 2 << 20 // L1
 	maxConcurrentScans = 10      // L3; Lambda's reserved concurrency is the outer bound
@@ -64,7 +64,7 @@ type scanResult struct {
 }
 
 // scanner runs uploaded files through the same parser and rules as the CLI (W2). Files are held
-// in memory only and never written or logged (G4, WS1, WS10).
+// in memory only and never written or logged (WS1, WS10).
 type scanner struct {
 	engine  *trivy.Engine
 	slots   chan struct{} // one per running scan (L3)
@@ -210,7 +210,7 @@ func newLines(data []byte, findings []rules.Finding, notes bool) []line {
 
 // limiter allows n events per sliding window per key. It holds only within one Lambda
 // instance, so a user can get n per instance; Cloudflare's rate limit and the concurrency cap
-// bound the total (accepted in the design, section 7).
+// bound the total (accepted, docs/ARCHITECTURE.md section 5).
 type limiter struct {
 	n      int
 	window time.Duration

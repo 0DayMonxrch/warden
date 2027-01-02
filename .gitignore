@@ -3,5 +3,6 @@ agy/
 /warden
 bin/
 results/
-docs/
+docs/*
+!docs/ARCHITECTURE.md
 CLAUDE.md
