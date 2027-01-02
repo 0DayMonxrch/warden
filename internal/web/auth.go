@@ -190,7 +190,7 @@ func (a *auth) userID(sub string) string {
 }
 
 // logout clears the cookie. The session is stateless, so a copy of the cookie stays valid until
-// it expires (accepted, decisions W5).
+// it expires (accepted, ADR-015).
 func logout(w http.ResponseWriter, r *http.Request) {
 	clearCookie(w, sessionCookie)
 	http.Redirect(w, r, "/", http.StatusSeeOther)

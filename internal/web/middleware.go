@@ -7,7 +7,7 @@ import (
 	"net/http"
 )
 
-// OriginHeader carries the secret that Cloudflare adds to every request (Transform Rule).
+// OriginHeader carries the secret that Cloudflare adds to every request (deploy/cloudflare/worker.js).
 // Cloudflare sets it, overwriting any value a client sent.
 const OriginHeader = "X-Warden-Origin"
 

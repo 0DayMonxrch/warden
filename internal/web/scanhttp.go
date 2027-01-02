@@ -40,7 +40,7 @@ var scanTypes = map[string]string{ // form value -> file name used when pasting
 
 // readScanInput reads an upload or a paste from multipart/form-data (the page's form) or
 // application/json (API clients). The multipart body is read part by part into memory:
-// Request.ParseMultipartForm would write large files to disk, and uploads are never stored (G4).
+// Request.ParseMultipartForm would write large files to disk, and uploads are never stored (WS1).
 func readScanInput(w http.ResponseWriter, r *http.Request) (scanInput, error) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodySize) // WS12
 	mt, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
